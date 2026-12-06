@@ -1,4 +1,4 @@
-#!/usr/bin/env ruby18 -s
+#!/usr/bin/env tmruby -s
 # encoding: utf-8
 
 abort "Wrong arguments: use -path=«file to remove»" if $path.nil?

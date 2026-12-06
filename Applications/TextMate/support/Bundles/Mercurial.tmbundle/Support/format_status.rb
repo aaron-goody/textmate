@@ -6,7 +6,7 @@ require support + "/lib/shelltokenize.rb"
 require support + "/lib/escape.rb"
 require bundle + "/lib/Builder.rb"
 require bundle + "/hg_helper.rb"
-require "cgi"
+require "cgi/escape"
 include HGHelper
 
 # Arguments
@@ -86,7 +86,6 @@ class << mup
 					'M' => 'modified',
 					'L' => 'locked',
 					'B' => 'broken',
-					'R' => 'deleted',
 					'C' => 'conflict',
 					'!' => 'missing',
 					'+' => 'added',
@@ -178,7 +177,7 @@ js_functions = <<ENDJS #javascript
 						#{ %{cmd += "export   TM_HG_DIFF_CMD=#{ e_sh_js ENV['TM_HG_DIFF_CMD']   };";} if ENV['TM_HG_DIFF_CMD']   }
 						#{ %{cmd += "export   TM_HG_FROM_STATUS=true;";}   }
 						
-						cmd += 'ruby18 -- #{e_sh_js ENV['TM_BUNDLE_SUPPORT']}/hg_commit.rb'
+						cmd += 'tmruby -- #{e_sh_js ENV['TM_BUNDLE_SUPPORT']}/hg_commit.rb'
 						commit_result = TextMate.system(cmd, hg_commit_output);
 					};
 					hg_commit_output = function(task){

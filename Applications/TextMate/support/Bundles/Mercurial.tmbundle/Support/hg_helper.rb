@@ -6,7 +6,7 @@
 # you are of course free to modify this.
 
 # Needed to easily convert date
-require 'parsedate' 
+require "time"
 require "#{ENV['TM_SUPPORT_PATH']}/lib/web_preview.rb"
 # require "/Library/Application Support/TextMate/Bundles/Mercurial.tmbundle/Support/web_preview.rb"
 
@@ -26,7 +26,7 @@ module HGHelper
    
    # makes a txmt-link for the html output, the line arg is optional.
    def make_tm_link( filename, line=nil )
-      encoded_file_url = ''
+      encoded_file_url = +''
       ('file://'+filename).each_byte do |b|
          if b.chr =~ /\w/
             encoded_file_url << b.chr
@@ -58,8 +58,7 @@ module HGHelper
    # if format is nil it just gives you back the current date
    def formated_date( input, format=$date_format )
       if not format.nil? and not input.nil?
-         res = ParseDate.parsedate( input )
-         Time.local(*res).strftime( format )
+                  Time.parse( input ).strftime( format )
       else
          input
       end
@@ -69,7 +68,7 @@ module HGHelper
    # produces a TM header..
    
    def make_head( title='', filename="#{ENV['TM_FILEPATH']}", styles=Array.new, head_adds='' )
-      tm_extra_head = ""
+      tm_extra_head = +""
       styles.each do |style|
          tm_extra_head << "<link rel=\"stylesheet\" href=\"file://"+style+"\" type=\"text/css\" charset=\"utf-8\" media=\"screen\">\n"
       end
@@ -105,8 +104,8 @@ HTML
    # used to handle the normal exceptions like
    # NoMatchException, HGErrorException and unknown exceptions.
    def handle_default_exceptions( e, stdin=$stdin )
-   	case e
-   	when NoMatchException
+      case e
+      when NoMatchException
          make_error_head( 'NoMatch' )
          
          puts 'mhh, something with with the regex or hg must be wrong.  this should never happen.<br />'

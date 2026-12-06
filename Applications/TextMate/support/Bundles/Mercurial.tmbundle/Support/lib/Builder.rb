@@ -134,7 +134,7 @@ module Builder
 	  attrs ||= {}
 	  attrs.update(arg) # was merge!, which ruby 1.6.8 doesn't support
 	else
-	  text ||= ''
+	  text ||= +''
 	  text << arg.to_s
 	end
       end
@@ -209,7 +209,7 @@ module Builder
     end
 
     def _capture_outer_self(block)
-      @self = eval("self", block)
+      @self = eval("self", block.binding)
     end
     
     def _newline
@@ -395,7 +395,7 @@ module Builder
       indent = options[:indent] || 0
       margin = options[:margin] || 0
       super(indent, margin)
-      @target = options[:target] || ""
+      @target = options[:target] || +""
     end
     
     # Return the target of the builder.
