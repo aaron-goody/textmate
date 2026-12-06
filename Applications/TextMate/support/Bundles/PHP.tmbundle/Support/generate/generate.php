@@ -376,7 +376,7 @@ foreach ($extraFunctions as $line) {
     if (preg_match('/.*?\((.*?)\)/', $prototype, $matches)) {
         $arg = str_replace('$', '\\\\\$', $matches[1]);
         $arg = "\${1:{$arg}}";
-        $functionsPlistLines[$name] = "\t{display = '{$name}'; insert = '({$arg})';}";
+        $functionsPlistLines[$name] = "\t{display = '" . str_replace('\\', '\\\\', $name) . "'; insert = '({$arg})';}";
     }
 }
 
@@ -437,7 +437,7 @@ foreach ($dir as $fileinfo) {
     }
 
     $functionsTxtLines[$info->name] = implode('%', $data);
-    $functionsPlistLines[$info->name] = "\t{display = '{$info->name}'; insert = '({$info->pArgs})';}";
+    $functionsPlistLines[$info->name] = "\t{display = '" . str_replace('\\', '\\\\', $info->name) . "'; insert = '({$info->pArgs})';}";
 }
 
 $classes = array_unique($classes);
