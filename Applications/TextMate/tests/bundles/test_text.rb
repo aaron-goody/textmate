@@ -60,6 +60,16 @@ class TestTextBundle < Minitest::Test
     assert_command 'Aé☃😀', 'Convert Hex / Selection to Character', '0x41 e9 0x2603 0x1f600'
   end
 
+  def test_convert_to_ascii
+    name = 'Transliterate Word / Selection to ASCII'
+    assert_command %{cafe "quoted" 'single' - naive -- ... AEsir Oslo o ss SS oe OE Lodz d D th TH}, name,
+      %{café “quoted” ‘single’ – naïve — … Æsir Øslo ø ß ẞ œ Œ Łódź đ Đ þ Þ}
+    assert_command "fi 1/2 x2 TM Angstrom EUR (C) * \tI\n", name, "ﬁ ½ x² ™ Ångström € © • \tİ\n"
+    assert_command 'Nguyen Thi Minh Khai, Dvorak, Sao Paulo ', name, 'Nguyễn Thị Minh Khai, Dvořák, São Paulo 😀'
+    assert_command 'plain ASCII stays as is: ~`!@#$%^&*()', name, 'plain ASCII stays as is: ~`!@#$%^&*()'
+    assert_command '', name, '日本語'
+  end
+
   def test_duplicate_line
     # TM_LINE_INDEX is a byte offset; the caret here is after “é”.
     assert_command "ü\nabcé", 'Duplicate Line / Selection', '', exit_code: 203,

@@ -5,7 +5,31 @@
 	<key>beforeRunningCommand</key>
 	<string>nop</string>
 	<key>command</key>
-	<string>iconv -c -f utf-8 -t ASCII//TRANSLIT</string>
+	<string>#!/usr/bin/env tmruby
+# Transliterate to ASCII: decompose (NFKD: “é” → “e” + accent, “…” → “...”,
+# “ﬁ” → “fi”), drop the accents, spell out letters and punctuation that have
+# no decomposition, and drop whatever is still not ASCII.
+
+TABLE = {
+  '‘' =&gt; "'", '’' =&gt; "'", '‚' =&gt; "'", '‛' =&gt; "'", '′' =&gt; "'", '‹' =&gt; '&lt;', '›' =&gt; '&gt;',
+  '“' =&gt; '"', '”' =&gt; '"', '„' =&gt; '"', '‟' =&gt; '"', '″' =&gt; '"', '«' =&gt; '&lt;&lt;', '»' =&gt; '&gt;&gt;',
+  '‐' =&gt; '-', '‒' =&gt; '-', '–' =&gt; '-', '—' =&gt; '--', '―' =&gt; '--', '−' =&gt; '-',
+  '•' =&gt; '*', '·' =&gt; '.', '×' =&gt; 'x', '÷' =&gt; '/', '⁄' =&gt; '/',
+  '©' =&gt; '(C)', '®' =&gt; '(R)', '€' =&gt; 'EUR',
+  'Æ' =&gt; 'AE', 'æ' =&gt; 'ae', 'Ø' =&gt; 'O', 'ø' =&gt; 'o', 'Œ' =&gt; 'OE', 'œ' =&gt; 'oe',
+  'ß' =&gt; 'ss', 'ẞ' =&gt; 'SS', 'Ł' =&gt; 'L', 'ł' =&gt; 'l', 'Đ' =&gt; 'D', 'đ' =&gt; 'd',
+  'Ð' =&gt; 'D', 'ð' =&gt; 'd', 'Þ' =&gt; 'TH', 'þ' =&gt; 'th', 'Ħ' =&gt; 'H', 'ħ' =&gt; 'h',
+  'ı' =&gt; 'i', 'ĸ' =&gt; 'q', 'Ŋ' =&gt; 'NG', 'ŋ' =&gt; 'ng', 'ſ' =&gt; 's',
+}
+PATTERN = Regexp.union(TABLE.keys)
+
+def to_ascii(str)
+  str = str.gsub(PATTERN, TABLE).unicode_normalize(:nfkd)
+  str.gsub(/\p{Mn}/, '').gsub(PATTERN, TABLE).gsub(/[^\x00-\x7F]/, '')
+end
+
+print to_ascii($stdin.read.force_encoding(Encoding::UTF_8).scrub)
+</string>
 	<key>fallbackInput</key>
 	<string>word</string>
 	<key>input</key>
