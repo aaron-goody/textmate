@@ -1,4 +1,4 @@
-#!/usr/bin/env ruby18 -wKU
+#!/usr/bin/env tmruby -w
 require "#{ENV['TM_SUPPORT_PATH']}/lib/tm/htmloutput.rb"
 require "shellwords"
 
@@ -8,12 +8,12 @@ def make_link(text, term)
   "<a href='javascript:lookup(&quot;#{term.shellescape}&quot;)' title='Lookup ‘#{term}’'>#{text}</a>"
 end
 
-phrase = *ARGV
+phrase = ARGV.join(" ")
 page = %x{ #{RI_EXE} --no-pager -f markdown #{phrase.shellescape} 2>&1 }
 
 page.gsub!(/&/, '&amp;')
 page.gsub!(/</, '&lt;')
-page.gsub!(/\b([A-Z][A-Za-z]+)(\.|::|#)([\w_]+\b[!?]?)/) do
+page.gsub!(/\b([A-Z][A-Za-z]+)(\.|::|#)(\w+\b[!?]?)/) do
   make_link($1, $1) + $2 + make_link($3, $&)
 end
 
@@ -22,7 +22,7 @@ STDOUT << [0xFEFF].pack("U*") # Output UTF-8 ByteOrderMark since this is the onl
 TextMate::HTMLOutput.show(:title => "Documentation for “#{phrase}”", :sub_title => `#{RI_EXE} --version`) do |io|
   io << '<script type="text/javascript">function lookup (phrase) { window.location="file://" + TextMate.system(\'"$TM_BUNDLE_SUPPORT/bin/ri_lookup" \' + phrase, null).outputString }</script>' << "\n"
 
-  in_pre, whitespace = false, ""
+  in_pre, whitespace = false, +""
   page.each_line do |line|
     if line =~ /^(#+) (.+)/
       if in_pre
@@ -46,7 +46,7 @@ TextMate::HTMLOutput.show(:title => "Documentation for “#{phrase}”", :sub_ti
         in_pre = true
       end
       io << line
-      whitespace = ""
+      whitespace = +""
     end
   end
 

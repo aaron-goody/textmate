@@ -16,7 +16,7 @@ TP=${TM_TERMINAL:=Terminal}
 TPY=${TM_RUBY:=ruby}
 
 esc () {
-STR="$1" ruby18 &lt;&lt;"RUBY"
+STR="$1" tmruby &lt;&lt;"RUBY"
    str = ENV['STR']
    str = str.gsub(/'/, "'\\\\''")
    str = str.gsub(/[\\"]/, '\\\\\\0')
@@ -25,7 +25,7 @@ RUBY
 }
 
 iTerm_running () {
-    ruby &lt;&lt;"RUBY"
+    tmruby &lt;&lt;"RUBY"
         all = `ps -U "$USER" -o ucomm`
         split = all.split("\n")
         if split.find { |cmd| 'iTerm' == cmd.strip }

@@ -5,14 +5,14 @@
 	<key>beforeRunningCommand</key>
 	<string>nop</string>
 	<key>command</key>
-	<string>#!/usr/bin/env ruby18 -KU
+	<string>#!/usr/bin/env tmruby
 # encoding:  UTF-8
 
-require "rexml/text"
+require "cgi/escape"
 require "#{ENV["TM_SUPPORT_PATH"]}/lib/escape"
 
 # transform XML into normal and sanitized Ruby
-ruby, safe_ruby, scope = "", "", []
+ruby, safe_ruby, scope = +"", +"", []
 STDIN.read.scan(/&lt;(.*?)&gt;|([^&lt;]+)/) do
   if $1
     if $1[0] == ?/
@@ -21,7 +21,7 @@ STDIN.read.scan(/&lt;(.*?)&gt;|([^&lt;]+)/) do
       scope.push($1)
     end
   else
-    unescaped =  REXML::Text.unnormalize($2)
+    unescaped =  CGI.unescapeHTML($2)
     ruby      &lt;&lt; unescaped
     # strip strings, regexes, and comments from safe_ruby but leave byte count
     if scope.any? { |s| s =~ /\A(?:string|comment)\b/ }
@@ -91,7 +91,7 @@ if block[0] == ?{
     block       =  "do#{block}end"
   else  # expand the block
     block.strip!
-    lines = %w[do]
+    lines = [+"do"]
     if block.sub!(/\A(#{CURSOR}?(\s*)\|[^|]*\|)/, "")
       lines.first &lt;&lt; "#{' ' if $2.empty?}#{$1}"
     end

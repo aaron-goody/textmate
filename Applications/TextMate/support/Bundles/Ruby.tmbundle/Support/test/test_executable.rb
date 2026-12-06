@@ -1,17 +1,14 @@
-#!/usr/bin/env ruby18
+#!/usr/bin/env ruby -w
 
 require 'pathname'
 require 'shellwords'
 require 'tmpdir'
-require 'test/unit'
-
-def __dir__
-  File.dirname(__FILE__)
-end
+require 'fileutils'
+require 'minitest/autorun'
 
 require "#{__dir__}/../lib/executable"
 
-class TestExecutableFind < Test::Unit::TestCase
+class TestExecutableFind < Minitest::Test
   def setup
     Dir.chdir("#{__dir__}/fixtures/sample_project")
 

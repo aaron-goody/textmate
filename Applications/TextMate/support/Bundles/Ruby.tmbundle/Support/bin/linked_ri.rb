@@ -1,4 +1,4 @@
-#!/usr/bin/env ruby18 -w
+#!/usr/bin/env tmruby -w
 # encoding: utf-8
 
 # if we are not called directly from TM (e.g. JavaScript) the caller
@@ -133,7 +133,7 @@ def ri(term)
   elsif documentation =~ /.+?Implementation from.+?/
     # scan(regex) returns caputured group
     methods = documentation.scan(/.+?Implementation from (.+?)<\/h3>/)
-    methods.map! { |item| item.to_s + "\##{term}" }
+    methods.map! { |item| item.join + "\##{term}" }
     documentation = "#{methods.join(' ')}"
     choices = documentation.split
     choice  = TextMate::UI.menu(choices)

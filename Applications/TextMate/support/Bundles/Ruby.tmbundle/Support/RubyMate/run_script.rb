@@ -105,7 +105,7 @@ TextMate::Executor.run( cmd, :version_args => ["--version"],
       line.gsub!(/([EF])/, "<span class=\"test fail\">\\1</span>")
       line + "<br/>\n"
     else
-      if line =~ /^(\s+)(\S.*?):(\d+)(?::in\s*`(.*?)')?/
+      if line =~ /^(\s+)(\S.*?):(\d+)(?::in\s*[`'](.*?)')?/
         indent, file, line, method = $1, $2, $3, $4
         url, display_name = '', 'untitled document';
         unless file == "untitled"
@@ -122,14 +122,14 @@ TextMate::Executor.run( cmd, :version_args => ["--version"],
         out += "</a>" unless url.empty?
         out += " in <strong>#{CGI::escapeHTML display_name}</strong> at line #{line}<br/>"
         out
-      elsif line =~ /test\_(should\_[\w\_]+)\((\w+)\)\s+\[([\w\_\/\.]+)\:(\d+)\]\:/ # shoulda 2.11.3 output test_should_fulfill(SomeTest) [test/unit/some_test.rb:42]:
+      elsif line =~ /test\_(should\_\w+)\((\w+)\)\s+\[([\w\/\.]+)\:(\d+)\]\:/ # shoulda 2.11.3 output test_should_fulfill(SomeTest) [test/unit/some_test.rb:42]:
         spec, mod, file, line = $1, $2, $3, $4
         spec.gsub!('_',' ')
         "<span><a href=\"txmt://open?#{path_to_url_chunk(file)}line=#{line}\">#{mod}: #{spec}</a></span>:#{line}<br/>"
-      elsif line =~ /(\[[^\]]+\]\([^)]+\))\s+\[([\w\_\/\.]+)\:(\d+)\]/ # [spec](file) some text [function_name:line_no]
+      elsif line =~ /(\[[^\]]+\]\([^)]+\))\s+\[([\w\/\.]+)\:(\d+)\]/ # [spec](file) some text [function_name:line_no]
         spec, file, line = $1, $2, $3, $4
         "<span><a href=\"txmt://open?#{path_to_url_chunk(file)}line=#{line}\">#{spec}</a></span>:#{line}<br/>"
-      elsif line =~ /([\w\_]+).*\[([\w\_\/\.]+)\:(\d+)\]/   # whatever_message....[function_name/.whatever:line_no]
+      elsif line =~ /(\w+).*\[([\w\/\.]+)\:(\d+)\]/   # whatever_message....[function_name/.whatever:line_no]
         method, file, line = $1, $2, $3
         "<span><a href=\"txmt://open?#{path_to_url_chunk(file)}line=#{line}\">#{method}</a></span>:#{line}<br/>"
       elsif line =~ /^\d+ (tests|runs), \d+ assertions, (\d+) failures, (\d+) errors\b.*/

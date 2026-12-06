@@ -56,7 +56,7 @@ module Executable
     def find(name, env_var = nil)
       # Safeguard against invalid names so that we don’t need to care about
       # shell escaping later on
-      raise ArgumentError, "Invalid characters found in '#{name}'" unless name =~ /\A[\w_-]+\z/
+      raise ArgumentError, "Invalid characters found in '#{name}'" unless name =~ /\A[\w-]+\z/
 
       env_var ||= 'TM_' + name.gsub(/\W+/, '_').upcase
       prefix = determine_rvm_prefix || []

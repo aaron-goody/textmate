@@ -5,10 +5,9 @@
 	<key>beforeRunningCommand</key>
 	<string>nop</string>
 	<key>command</key>
-	<string>#!/usr/bin/env ruby18 -w
+	<string>#!/usr/bin/env tmruby -w
 
 require "#{ENV["TM_SUPPORT_PATH"]}/lib/escape"
-require "enumerator"
 
 TAGS = %w[&lt;%= &lt;%# &lt;%- &lt;%].freeze
 
@@ -23,10 +22,9 @@ end
 input = $stdin.read
 
 # snippetize output
-lines       = RUBY_VERSION &lt; "1.9" ? input.to_a : input.lines.to_a
-lines[line] = e_sn(lines[line][0...col]) + "${0}" + e_sn(lines[line][col..-1])
-enum        = RUBY_VERSION &lt; "1.9" ? lines.enum_with_index :
-                                     lines.each.with_index
+lines       = input.lines.to_a
+lines[line] = e_sn(lines[line].byteslice(0...col)) + "${0}" + e_sn(lines[line].byteslice(col..-1)) # TM_LINE_INDEX counts bytes
+enum        = lines.each.with_index
 output      = enum.inject(String.new) do |out, (l, i)|
   i == line ? out + l : out + e_sn(l)
 end

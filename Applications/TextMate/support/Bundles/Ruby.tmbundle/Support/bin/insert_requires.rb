@@ -1,4 +1,4 @@
-#!/usr/bin/env ruby18
+#!/usr/bin/env tmruby
 
 $: << "#{ENV['TM_BUNDLE_SUPPORT']}/lib" if ENV.has_key?('TM_BUNDLE_SUPPORT')
 require "ruby_requires"
@@ -59,7 +59,6 @@ if ARGV.empty?
                                   => [/\bSM::SimpleMarkup\b/],
                "rdoc/markup/simple_markup/to_html" \
                                   => [/\bSM::SimpleMarkup\b/],
-               "rdoc/usage"       => [/\bRDoc(?:\.|::)usage\b/],
                "resolv"           => [/\bResolv\b/],
                "rexml/document"   => [/\bREXML\b/],
                "rinda/tuplespace" => [/\bRinda::TupleSpace(?:Proxy)?\b/],

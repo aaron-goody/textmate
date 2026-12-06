@@ -9,12 +9,14 @@
 	<key>settings</key>
 	<dict>
 		<key>completionCommand</key>
-		<string>#!/usr/bin/env ruby18
+		<string>#!/bin/sh
+		"${TM_RUBY:-ruby}" &lt;&lt;-'RUBY'
 		ptrn = /^#{Regexp.escape ENV["TM_CURRENT_WORD"].to_s}[^.]+\..+/
 		puts( $LOAD_PATH.inject([]) do |res, path|
-		res &lt;&lt; Dir.new(path).grep(ptrn) { |file| file[/^[^.]+/] } if File.exists?(path)
+		res &lt;&lt; Dir.new(path).grep(ptrn) { |file| file[/^[^.]+/] } if File.exist?(path)
 		res
-		end.sort.uniq )</string>
+		end.sort.uniq )
+		RUBY</string>
 	</dict>
 	<key>uuid</key>
 	<string>AEDD6A5F-417F-4177-8589-B07518ACA9DE</string>

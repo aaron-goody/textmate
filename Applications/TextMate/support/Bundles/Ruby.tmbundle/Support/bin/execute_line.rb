@@ -1,11 +1,11 @@
-#!/usr/bin/env ruby18
+#!/usr/bin/env ruby
 # encoding: utf-8
 
 # be smart, dont print something if we already have..
 $write_count = 0
-def STDOUT.write(what)
+def STDOUT.write(*what)
    $write_count += 1
-   super(what)
+   super(*what)
 end
 
 # execure the code

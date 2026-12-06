@@ -5,7 +5,9 @@
 	<key>beforeRunningCommand</key>
 	<string>nop</string>
 	<key>command</key>
-	<string>#!/usr/bin/env ruby
+	<string>#!/bin/sh
+# Run on the user’s Ruby: search its $LOAD_PATH and gems.
+"${TM_RUBY:-ruby}" &lt;&lt;'RUBY'
 require 'shellwords'
 
 def require_paths_for_gem(path)
@@ -13,7 +15,7 @@ def require_paths_for_gem(path)
     if gem_spec = Gem::Specification.find_by_name(path.tr('/', '-'))
       return gem_spec.full_require_paths
     end
-  rescue Gem::MissingSpecError =&gt; e
+  rescue Gem::MissingSpecError
   end
 
   if path.include?('/')
@@ -42,6 +44,7 @@ else
   puts "No require, require_relative, or"
   puts "load statement found in current line."
 end
+RUBY
 </string>
 	<key>fallbackInput</key>
 	<string>document</string>

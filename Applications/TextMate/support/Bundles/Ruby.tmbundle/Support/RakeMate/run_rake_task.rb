@@ -1,4 +1,4 @@
-#!/usr/bin/env ruby18 -w
+#!/usr/bin/env tmruby -w
 
 require "#{ENV["TM_SUPPORT_PATH"]}/lib/escape"
 
@@ -10,7 +10,7 @@ class RakeTaskRunner
   def run(task = nil, *options, &block)
     build_rake_command(task, *options)
     
-    open(@command) do |rake_task|
+    IO.popen(@command) do |rake_task|
       if block.nil?
         rake_task.read
       else
@@ -28,8 +28,8 @@ class RakeTaskRunner
   private
   
   def build_rake_command(task, *options)
-    @command =  "|"
-    @command << ENV["TM_RAKE"] || "rake"
+    @command =  +""
+    @command << (ENV["TM_RAKE"] || "rake")
     @command << " " << e_sh(task) unless task.nil?
     unless options.empty?
       @command << " " << options.map { |arg| e_sh(arg) }.join(" ")

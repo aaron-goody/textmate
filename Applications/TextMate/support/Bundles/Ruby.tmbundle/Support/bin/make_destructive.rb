@@ -1,11 +1,11 @@
-#!/usr/bin/env ruby18
+#!/usr/bin/env tmruby
 
 require "escape"
 
 CURSOR = [0xFFFC].pack("U").freeze
 line   = STDIN.read
 begin
-  line[ENV["TM_LINE_INDEX"].to_i, 0] = CURSOR
+  line.bytesplice(ENV["TM_LINE_INDEX"].to_i, 0, CURSOR) # TM_LINE_INDEX counts bytes
 rescue
   exit
 end

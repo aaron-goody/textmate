@@ -5,7 +5,7 @@
 	<key>beforeRunningCommand</key>
 	<string>nop</string>
 	<key>command</key>
-	<string>#!/usr/bin/env ruby18
+	<string>#!/usr/bin/env tmruby
 $: &lt;&lt; "#{ENV['TM_SUPPORT_PATH']}/lib"
 
 require "escape"
@@ -17,14 +17,14 @@ Thread.abort_on_exception = true
 CURSOR = [0xFFFC].pack("U").freeze
 line, col = ENV["TM_LINE_NUMBER"].to_i - 1, ENV["TM_LINE_INDEX"].to_i
 
-stdin, stdout, stderr = Open3.popen3("/usr/bin/env", "ruby", "#{ENV['TM_BUNDLE_SUPPORT']}/bin/insert_requires.rb")
+stdin, stdout, stderr = Open3.popen3("tmruby", "#{ENV['TM_BUNDLE_SUPPORT']}/bin/insert_requires.rb")
 Thread.new do
-  code = STDIN.read.to_a
+  code = STDIN.read.lines
   unless ENV.has_key?('TM_SELECTED_TEXT')
     if code[line].nil?  # if cursor was on the last line and it was blank
       code &lt;&lt; CURSOR
     else
-      code[line][col...col] = CURSOR
+      code[line].bytesplice(col, 0, CURSOR) # TM_LINE_INDEX counts bytes
     end
   end
   stdin.write code.join

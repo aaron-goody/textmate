@@ -5,6 +5,8 @@
 
 require ENV['TM_BUNDLE_SUPPORT'] + '/lib/executable'
 
+require 'English'
+
 require ENV['TM_SUPPORT_PATH'] + '/lib/exit_codes'
 require ENV['TM_SUPPORT_PATH'] + '/lib/progress'
 require ENV['TM_SUPPORT_PATH'] + '/lib/tm/detach'
