@@ -13,20 +13,38 @@ if [ -z "$TM_BUNDLED_RUBY" ] || [ ! -x "$TM_BUNDLED_RUBY" ]; then
 	exit 127
 fi
 
-# The embedded Ruby must behave the same for everyone, so drop the variables
+# The embedded Ruby must behave the same for everyone, so hide the variables
 # with which a user (or a version manager such as chruby, or `bundle exec`)
 # configures their own Ruby: they would make it require files, search
 # directories and activate gems that were meant for another interpreter.
+#
+# They are hidden from the embedded Ruby only: their values are kept as
+# TMRUBY_ORIG_«name», and private/tmruby/tmruby_env.rb (loaded through our
+# own RUBYOPT) puts them back into ENV once Ruby has started, so the user’s
+# Ruby, started by a bundle script, still sees them.
+#
+# RUBYLIB is kept: TextMate bundles use it to find their own libraries
+# (bash_init.sh adds Bundle Support’s lib, commands add theirs).
 #
 # GEM_HOME is not pointed elsewhere here: the embedded Ruby itself knows to
 # use ~/Library/Application Support/TextMate/Ruby for gems instead of the
 # app bundle or ~/.gem (rubygems/defaults/operating_system.rb, written by
 # bin/build_ruby in the TextMate repository).
-#
-# Note that processes started by the script inherit the cleaned environment.
-unset RUBYOPT RUBYLIB RUBYPATH \
+for name in RUBYOPT RUBYLIB RUBYPATH \
 	GEM_HOME GEM_PATH RUBYGEMS_GEMDEPS \
 	BUNDLE_GEMFILE BUNDLE_BIN_PATH BUNDLE_PATH BUNDLER_SETUP BUNDLER_VERSION \
-	RUBY_BOX
+	RUBY_BOX; do
+	unset "TMRUBY_ORIG_$name"
+	if eval "[ -n \"\${$name+set}\" ]"; then
+		eval "export TMRUBY_ORIG_$name=\"\$$name\""
+		[ "$name" = RUBYLIB ] || unset "$name"
+	fi
+done
+
+# RUBYOPT is split on spaces and the path to this bundle contains one, so
+# find the file through RUBYLIB and require it by name.
+env_dir="$(dirname "$0")/../private/tmruby"
+export RUBYLIB="$env_dir${RUBYLIB:+:$RUBYLIB}"
+export RUBYOPT="-rtmruby_env"
 
 exec "$TM_BUNDLED_RUBY" "$@"

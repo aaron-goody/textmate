@@ -55,27 +55,44 @@ class TestRubyShims < Minitest::Test
     'RUBY_BOX'         => '1',
   }
 
-  def test_tmruby_removes_the_users_ruby_environment
+  def test_tmruby_hides_the_users_ruby_environment
     File.write(@fake, "#!/bin/sh\n/usr/bin/env\n")
     kept = { 'TM_SUPPORT_PATH' => BundleSupportTest::SUPPORT, 'TM_RUBY' => '/nonexistent/ruby', 'SOME_VARIABLE' => 'a b' }
 
     %w[ tmruby ruby18 ruby20 ].each do |shim|
       out, err, status = run_shim(shim, env: USER_RUBY_ENV.merge(kept))
       assert status.success?, err
+      lines = out.lines(chomp: true)
 
-      names = out.lines.map { |line| line[/\A[^=]+/] }
-      assert_empty names & USER_RUBY_ENV.keys, shim
-      kept.merge('TM_BUNDLED_RUBY' => @fake).each { |name, value| assert_includes out.lines(chomp: true), "#{name}=#{value}", shim }
-      assert_includes names, 'PATH'
-      assert_includes names, 'HOME'
+      (USER_RUBY_ENV.keys - [ 'RUBYLIB' ]).each do |name|
+        refute_includes lines, "#{name}=#{USER_RUBY_ENV[name]}", shim
+        assert_includes lines, "TMRUBY_ORIG_#{name}=#{USER_RUBY_ENV[name]}", shim
+      end
+      assert_includes lines, 'RUBYOPT=-rtmruby_env', shim
+      assert lines.any? { |line| line.start_with?('RUBYLIB=') && line.end_with?('/private/tmruby:/nonexistent/lib') }, shim
+      kept.merge('TM_BUNDLED_RUBY' => @fake).each { |name, value| assert_includes lines, "#{name}=#{value}", shim }
     end
   end
 
   def test_tmruby_ignores_the_users_ruby_environment_with_real_ruby
-    out, err, status = run_shim('tmruby', '-w', '-e', 'print $LOAD_PATH.grep(/nonexistent/).size, Gem.path.grep(/nonexistent/).size', ruby: RbConfig.ruby, env: USER_RUBY_ENV)
+    out, err, status = run_shim('tmruby', '-w', '-e', 'print Gem.path.grep(/nonexistent/).size, $LOAD_PATH.grep(/tmruby/).size', ruby: RbConfig.ruby, env: USER_RUBY_ENV)
     assert status.success?, err
     assert_equal '00', out
     assert_empty err
+  end
+
+  # Processes started by a tmruby script (e.g. the user’s Ruby) get the
+  # user’s environment back, and nothing tmruby added.
+  def test_tmruby_restores_the_users_ruby_environment_for_child_processes
+    out, err, status = run_shim('tmruby', '-w', '-e', 'print IO.popen(["/usr/bin/env"], &:read)', ruby: RbConfig.ruby, env: USER_RUBY_ENV)
+    assert status.success?, err
+    lines = out.lines(chomp: true)
+    USER_RUBY_ENV.each { |name, value| assert_includes lines, "#{name}=#{value}" }
+    assert_empty lines.grep(/\ATMRUBY_ORIG_/)
+
+    out, err, status = run_shim('tmruby', '-w', '-e', 'print IO.popen(["/usr/bin/env"], &:read)', ruby: RbConfig.ruby, env: USER_RUBY_ENV.transform_values { nil })
+    assert status.success?, err
+    assert_empty out.lines.grep(/\A(?:RUBYOPT|RUBYLIB|GEM_HOME|TMRUBY_ORIG_\w+)=/)
   end
 
   def test_ruby20_forwards_arguments

@@ -100,6 +100,7 @@ output=$(
 	GEM_HOME="$temp/gem_home" \
 	GEM_PATH="$temp/gem_path" \
 	BUNDLE_GEMFILE="$temp/Gemfile" \
+	CHECK_RUBY_TEMP="$temp" \
 	"$tmruby" -w - "$copy" <<-'RUBY' 2>&1
 		copy     = File.realpath(ARGV[0])
 		failures  = []
@@ -121,10 +122,13 @@ output=$(
 		failures << "prefix is #{RbConfig::CONFIG['prefix']}" unless File.realpath(RbConfig::CONFIG['prefix']) == copy
 		failures << "RbConfig.ruby is #{RbConfig.ruby}"       unless inside.(RbConfig.ruby)
 
-		outside = $LOAD_PATH.reject(&inside)
+		# RUBYLIB is kept on purpose (bundles find their libraries through it); nothing else may add to the load path.
+		rubylib = ENV['RUBYLIB'].to_s.split(':')
+		outside = $LOAD_PATH.reject(&inside) - rubylib
 		failures << "load path has entries outside of the tree: #{outside.inspect}" unless outside.empty?
 
-		outside = $LOADED_FEATURES.select { |path| path.start_with?('/') }.reject(&inside)
+		# tmruby’s own prelude (private/tmruby/tmruby_env.rb) is the only file loaded from outside the tree.
+		outside = $LOADED_FEATURES.select { |path| path.start_with?('/') }.reject(&inside).reject { |path| path.end_with?('/private/tmruby/tmruby_env.rb') }
 		failures << "loaded files outside of the tree: #{outside.inspect}" unless outside.empty?
 
 		# Gems: the bundled ones in the tree plus TextMate’s own directory, which is also where installs go.
@@ -132,7 +136,12 @@ output=$(
 		failures << "Gem.path is #{Gem.path.inspect}"         unless Gem.path == [ user_dir, Gem.default_dir ] && inside.(Gem.default_dir)
 		failures << "Gem.user_dir is #{Gem.user_dir}"         unless Gem.user_dir == user_dir
 		failures << "gems would be installed into the tree"   unless Gem.default_user_install
-		failures << "environment was not cleaned: #{ENV.keys.grep(/\A(RUBYOPT|RUBYLIB|GEM_|BUNDLE_)/).inspect}" if ENV.keys.grep(/\A(RUBYOPT|RUBYLIB|GEM_|BUNDLE_)/).any?
+		# The user’s variables were hidden from this Ruby, and are back in ENV for the processes it starts.
+		failures << "require-by-RUBYOPT ran" if $LOADED_FEATURES.grep(/check_ruby_must_not_be_loaded/).any?
+		expected = { 'RUBYOPT' => '-rcheck_ruby_must_not_be_loaded', 'GEM_HOME' => ENV['CHECK_RUBY_TEMP'] + '/gem_home', 'BUNDLE_GEMFILE' => ENV['CHECK_RUBY_TEMP'] + '/Gemfile' }
+		restored = expected.keys.to_h { |name| [ name, ENV[name] ] }
+		failures << "environment was not restored: #{restored.inspect}" unless restored == expected
+		failures << "tmruby variables leaked: #{ENV.keys.grep(/\ATMRUBY_/).inspect}" if ENV.keys.grep(/\ATMRUBY_/).any?
 
 		# The extensions work, not just load.
 		failures << 'JSON'   unless JSON.parse(JSON.generate('a' => [ 1, 2 ])) == { 'a' => [ 1, 2 ] }
