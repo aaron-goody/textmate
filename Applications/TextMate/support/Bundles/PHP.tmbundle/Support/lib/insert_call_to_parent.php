@@ -1,0 +1,99 @@
+<?php
+// Insert Call to Parent: reads the document on stdin and prints a snippet
+// calling the parent implementation of the method around TM_LINE_NUMBER.
+
+$functionToken = false;
+$functionName = false;
+
+if (getenv('TM_CURRENT_WORD') == '') {
+    // try only, if current word is empty (will be '$' if trigger occured for '$parent')
+    $seekLine = intval(getenv('TM_LINE_NUMBER'));
+    $tokens = token_get_all(file_get_contents('php://stdin'));
+    $numTokens = count($tokens);
+
+    $startToken = false;
+
+    // Find the first token that's on/after TM_LINE_NUMBER
+    for ($x = 0; $x < $numTokens; $x++) {
+        if (is_array($tokens[$x]) && $tokens[$x][2] >= $seekLine) {
+            $startToken = $x;
+            break;
+        }
+    }
+
+    // Could not find the line, so just start from the end
+    if (false === $startToken) {
+        $startToken = $numTokens - 1;
+    }
+
+    // Work backwards until we find the function declaration
+    for ($x = $startToken; $x >= 0; $x--) {
+        if (is_array($tokens[$x]) && T_FUNCTION === $tokens[$x][0]) {
+            // Try to find a function name, which may not exist if this is a closure
+            for ($y = $x + 1; $y < $numTokens; $y++) {
+                if (is_array($tokens[$y])) {
+                    if (T_STRING === $tokens[$y][0]) {
+                        $functionToken = $y;
+                        $functionName = $tokens[$y][1];
+                        break 2;
+                    }
+                } else if ($tokens[$y] === '(') {
+                    break;
+                }
+            }
+        }
+    }
+}
+
+// No function declaration found, so let's act like we were never here
+if (false === $functionToken || false === $functionName) {
+    echo 'parent';
+
+    if ('YES' === getenv('TM_SOFT_TABS')) {
+        // Only use enough spaces to get to the next "tab stop"
+        $tabSize = getenv('TM_TAB_SIZE');
+        $col = intval(getenv('TM_COLUMN_NUMBER')) + 5;
+        echo str_repeat(' ', $tabSize - ($col % $tabSize));
+    } else {
+        echo "\t";
+    }
+
+    exit();
+}
+
+$firstParenFound = false;
+$skipParens = 0;
+$numParams = 0;
+$params = array();
+
+for ($x = $functionToken + 1; $x < $numTokens; $x++) {
+    $token = $tokens[$x];
+
+    if ($firstParenFound && is_array($token)) {
+        if (T_VARIABLE === $token[0]) {
+            $numParams++;
+            $params[] = "\${{$numParams}:" . str_replace('$', '\$', $token[1]) . '}';
+        }
+    } else {
+        switch ($token) {
+            case '(':
+                if ($firstParenFound) {
+                    $skipParens++;
+                } else {
+                    $firstParenFound = true;
+                }
+                break;
+            case ')':
+                if ($skipParens) {
+                    $skipParens--;
+                } else if ($firstParenFound) {
+                    break 2;
+                }
+                break;
+            default:
+                break;
+        }
+    }
+}
+
+echo "parent::{$functionName}(" . implode(', ', $params) . ');$0';

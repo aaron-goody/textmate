@@ -23,6 +23,23 @@ tmruby -- "$TM_BUNDLE_SUPPORT/lib/php_mate.rb"</string>
 	<string>html</string>
 	<key>outputLocation</key>
 	<string>newWindow</string>
+	<key>requiredCommands</key>
+	<array>
+		<dict>
+			<key>command</key>
+			<string>php</string>
+			<key>locations</key>
+			<array>
+				<string>/opt/homebrew/bin/php</string>
+				<string>/usr/local/bin/php</string>
+				<string>/opt/local/bin/php</string>
+			</array>
+			<key>moreInfoURL</key>
+			<string>https://www.php.net/manual/en/install.macosx.php</string>
+			<key>variable</key>
+			<string>TM_PHP</string>
+		</dict>
+	</array>
 	<key>scope</key>
 	<string>text.html.php</string>
 	<key>semanticClass</key>

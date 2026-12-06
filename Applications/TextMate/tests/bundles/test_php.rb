@@ -153,6 +153,37 @@ class TestPHPBundle < Minitest::Test
     assert_match(%r{in <a href="txmt://open\?line=7"> /tmp/x\.php on line 7</a>}, out)
   end
 
+  # Commands that run php declare it, so TextMate finds Homebrew’s or
+  # MacPorts’ php (macOS has none) and passes it as TM_PHP.
+  def test_php_requirement
+    [ 'Insert Call to Parent.tmCommand', 'Run PHP.plist', 'Validate syntax.plist' ].each do |name|
+      item = OSX::PropertyList.load(File.binread(File.join(BUNDLE, 'Commands', name)))
+      req = item['requiredCommands'].to_a.find { |r| r['command'] == 'php' } or flunk "#{name} does not require php"
+      assert_equal 'TM_PHP', req['variable'], name
+      assert_equal %w[ /opt/homebrew/bin/php /usr/local/bin/php /opt/local/bin/php ], req['locations'], name
+    end
+    Dir.glob(File.join(BUNDLE, 'Commands', '*')).each do |path|
+      refute_match(/\A#!.*\bphp\b/, OSX::PropertyList.load(File.binread(path))['command'].to_s, "#{File.basename(path)}: run php through TM_PHP")
+    end
+  end
+
+  def test_insert_call_to_parent_runs_tm_php
+    php = fake_tool('php', "printf '%s|' \"$@\"; cat\n")
+    out, err, status = run_item('Commands/Insert Call to Parent.tmCommand', stdin: 'doc', env: { 'TM_PHP' => php })
+    assert status.success?, err
+    assert_equal "-f|#{SUPPORT}/lib/insert_call_to_parent.php|doc", out
+  end
+
+  def test_insert_call_to_parent
+    php = ENV['TM_PHP'] || %w[ /opt/homebrew/bin/php /usr/local/bin/php /opt/local/bin/php ].find { |p| File.executable?(p) } or skip 'php not found'
+    doc = "<?php\nclass A extends B {\n  function foo($a, array $b = array(1, 2)) {\n    \n  }\n}\n"
+    out, err, status = run_item('Commands/Insert Call to Parent.tmCommand', stdin: doc, env: { 'TM_PHP' => php, 'TM_CURRENT_WORD' => '', 'TM_LINE_NUMBER' => '4' })
+    assert status.success?, err
+    assert_equal 'parent::foo(${1:\$a}, ${2:\$b});$0', out
+    out, = run_item('Commands/Insert Call to Parent.tmCommand', stdin: "<?php\n", env: { 'TM_PHP' => php, 'TM_CURRENT_WORD' => '', 'TM_LINE_NUMBER' => '1', 'TM_SOFT_TABS' => 'NO' })
+    assert_equal "parent\t", out
+  end
+
   def test_jump_to_included_file
     File.write(File.join(@dir, 'inc.php'), '')
     mate = fake_tool('mate', "echo \"$@\" >'#{@dir}/mate.log'\n")
