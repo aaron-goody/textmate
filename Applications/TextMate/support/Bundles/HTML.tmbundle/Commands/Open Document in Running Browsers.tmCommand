@@ -6,36 +6,36 @@
 	<string>saveActiveFile</string>
 	<key>command</key>
 	<string>#!/usr/bin/env tmruby
-# 
+#
 # Open Document in Running Browser(s)
-# 
-# Now supports multiple running versions of a single browser along
-# with a range of new/old browsers.
-# 
+#
+# Opens the document in every running browser, without bringing it to the front.
+#
 # Options: Set TM_PROJECT_SITEURL in your TM Project Window Info Button
 # in the following form: "http://example.com/"
 
-require "#{ENV['TM_SUPPORT_PATH']}/lib/escape.rb"
-
 if ENV['TM_PROJECT_SITEURL']
-  url = "#{ENV['TM_PROJECT_SITEURL']}" + ENV['TM_FILEPATH'].sub(/^#{Regexp.escape(ENV['TM_PROJECT_DIRECTORY'])}\//, '') 
+  url = "#{ENV['TM_PROJECT_SITEURL']}" + ENV['TM_FILEPATH'].sub(/^#{Regexp.escape(ENV['TM_PROJECT_DIRECTORY'].to_s)}\//, '')
 else
   url = "file://#{ENV['TM_FILEPATH']}"
 end
 
-proclist = `ps -x -o command`
-active = []
+# Executable names (Contents/MacOS/«name») of the browsers we know.
+browsers = [
+  'Safari', 'Safari Technology Preview',
+  'Google Chrome', 'Google Chrome Canary', 'Chromium',
+  'Microsoft Edge', 'Brave Browser', 'Arc', 'Vivaldi', 'Opera',
+  'firefox',
+]
 
-browsers = %w[ Safari OmniWeb Camino Shiira firefox(-bin)? Xyle\ scope Opera Internet\ Explorer flock-bin Sunrise seamonkey-bin navigator-bin Google\ Chrome Safari\ Technology\ Preview].join('|')
+# Only a browser’s main executable matches: helper processes have other names.
+apps = IO.popen(%w[ ps -x -o comm= ], &amp;:read).lines.map(&amp;:chomp).filter_map do |path|
+  path[%r{\A(/.*\.app)/Contents/MacOS/([^/]+)\z}, 1] if browsers.include?(File.basename(path))
+end
 
-# Build paths to each active browser
-#
-# Notes:
-#   - 'Technology Preview' look ahead is to not false match Safari against Safari Technology Preview.
-#   - 'Helper' look ahead is to exclude Chrome components.
-proclist.scan(%r{^(/.*\.app)(?=/Contents/MacOS/(?:#{browsers})\b(?! Technology Preview| Helper))}) { |b,n|
-  `open -g -a #{e_sh(b)} #{e_sh(url)}`
-}
+apps.uniq.each do |app|
+  system('open', '-g', '-a', app, url)
+end
 </string>
 	<key>input</key>
 	<string>none</string>

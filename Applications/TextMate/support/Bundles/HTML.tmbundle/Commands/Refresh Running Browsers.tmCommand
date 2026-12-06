@@ -7,76 +7,46 @@
 	<key>command</key>
 	<string>#!/usr/bin/env osascript
 
-if application "Safari" is running then
-	tell application "Safari"
-		set sameURL to URL of current tab of front window
-		set URL of current tab of front window to sameURL
-	end tell
-end if
+-- Reload the front tab of every running browser.
+--
+-- Browsers are only ever named through variables and `run script`: a literal
+-- `application "…"` or `application id "…"` is resolved when the script is
+-- compiled, and then the whole command fails if that browser is not installed.
 
-try
-	tell application "Finder"
-		name of application file id "com.google.Chrome"
-	end tell
-	if application "Google Chrome" is running then
-		run script "
-			tell application \"Google Chrome\"
-				reload active tab of window 1
-			end tell
-		"
-	end if
-on error
-	-- do nothing
-end try
+on reloadIn(bundleID, statement)
+	try
+		if application id bundleID is running then
+			run script "tell application id \"" &amp; bundleID &amp; "\" to " &amp; statement
+		end if
+	end try
+end reloadIn
 
-try
-	tell application "Finder"
-		name of application file id "org.mozilla.firefox"
-	end tell
-	if application "Firefox" is running then
-		run script "
-			tell application \"Firefox\" to activate
-			tell application \"System Events\"
-				tell process \"Firefox\"
-					keystroke \"r\" using {command down}
-				end tell
-			end tell
-		"
-	end if
-on error
-	-- do nothing
-end try
+-- Safari’s dictionary: reloading = setting the URL to itself.
+repeat with bundleID in {"com.apple.Safari", "com.apple.SafariTechnologyPreview"}
+	reloadIn(contents of bundleID, "set URL of current tab of front window to URL of current tab of front window")
+end repeat
 
-try
-	tell application "Finder"
-		name of application file id "com.apple.SafariTechnologyPreview"
-	end tell
-	if application id "com.apple.SafariTechnologyPreview" is running then
-		run script "
-			tell application id \"com.apple.SafariTechnologyPreview\"
-				set sameURL to URL of current tab of front window
-				set URL of current tab of front window to sameURL
-			end tell
-		"
-	end if
-on error
-	-- do nothing
-end try
+-- Chrome’s dictionary, shared by the browsers built on Chromium:
+-- Chrome, Chrome Canary, Chromium, Edge, Brave, Arc, Vivaldi, Opera.
+repeat with bundleID in {"com.google.Chrome", "com.google.Chrome.canary", "org.chromium.Chromium", "com.microsoft.edgemac", "com.brave.Browser", "company.thebrowser.Browser", "com.vivaldi.Vivaldi", "com.operasoftware.Opera"}
+	reloadIn(contents of bundleID, "reload active tab of front window")
+end repeat
 
-try
-	tell application "Finder"
-		name of application file id "com.operasoftware.Opera"
-	end tell
-	if application id "com.operasoftware.Opera" is running then
-		run script "
-			tell application \"Opera\"
-				reload active tab of front window
-			end tell
-		"
-	end if
-on error
-	-- do nothing
-end try
+-- Firefox has no AppleScript dictionary: bring it to the front and press ⌘R.
+-- This needs TextMate to be allowed to control the computer
+-- (System Settings › Privacy &amp; Security › Accessibility).
+repeat with bundleID in {"org.mozilla.firefox", "org.mozilla.firefoxdeveloperedition", "org.mozilla.nightly"}
+	set bundleID to contents of bundleID
+	try
+		if application id bundleID is running then
+			set frontApp to path to frontmost application as text
+			tell application id bundleID to activate
+			delay 0.2
+			tell application "System Events" to keystroke "r" using {command down}
+			tell application frontApp to activate
+		end if
+	end try
+end repeat
 </string>
 	<key>input</key>
 	<string>none</string>

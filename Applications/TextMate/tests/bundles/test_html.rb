@@ -190,6 +190,67 @@ class TestHTML < Minitest::Test
     end
   end
 
+  # ============
+  # = Browsers =
+  # ============
+
+  # osascript compiles the whole script first: a literal application name or
+  # id is resolved then, so the command must not name a browser literally.
+  def test_refresh_running_browsers_compiles
+    code = item('Commands/Refresh Running Browsers.tmCommand')['command']
+    assert code.start_with?('#!/usr/bin/env osascript')
+    code.each_line do |line|
+      next if line.strip.start_with?('--')
+      refute_match(/application (?:id |file id )?"(?!System Events")/, line, 'browsers must only be named through variables')
+    end
+    %w[ com.apple.Safari com.apple.SafariTechnologyPreview com.google.Chrome com.google.Chrome.canary org.chromium.Chromium
+        com.microsoft.edgemac com.brave.Browser company.thebrowser.Browser com.vivaldi.Vivaldi com.operasoftware.Opera org.mozilla.firefox ].each do |id|
+      assert_includes code, %{"#{id}"}
+    end
+    refute_includes code, 'Finder'
+
+    skip 'osacompile not found' unless File.executable?('/usr/bin/osacompile')
+    Dir.mktmpdir do |dir|
+      File.write(File.join(dir, 'refresh.applescript'), code)
+      out, status = Open3.capture2e('/usr/bin/osacompile', '-o', File.join(dir, 'refresh.scpt'), File.join(dir, 'refresh.applescript'))
+      assert status.success?, out
+    end
+  end
+
+  def test_open_document_in_running_browsers
+    Dir.mktmpdir do |dir|
+      log = File.join(dir, 'open.log')
+      write_script(dir, 'ps', <<~SH)
+        #!/bin/sh
+        [ "$*" = "-x -o comm=" ] || exit 1
+        cat <<'PS'
+        /System/Volumes/Preboot/Cryptexes/App/System/Applications/Safari.app/Contents/MacOS/Safari
+        /System/Cryptexes/App/usr/libexec/com.apple.Safari.History
+        /Applications/Google Chrome Canary.app/Contents/MacOS/Google Chrome Canary
+        /Applications/Google Chrome Canary.app/Contents/Frameworks/Google Chrome Framework.framework/Helpers/Google Chrome Canary Helper (Renderer).app/Contents/MacOS/Google Chrome Canary Helper (Renderer)
+        /Applications/Google Chrome Canary.app/Contents/Frameworks/Google Chrome Framework.framework/Helpers/Google Chrome Canary Helper (Renderer).app/Contents/MacOS/Google Chrome Canary Helper (Renderer)
+        /Applications/Firefox.app/Contents/MacOS/firefox
+        /Applications/Firefox.app/Contents/MacOS/plugin-container.app/Contents/MacOS/plugin-container
+        /Applications/OmniWeb.app/Contents/MacOS/OmniWeb
+        /Applications/TextMate.app/Contents/MacOS/TextMate
+        PS
+      SH
+      write_script(dir, 'open', "#!/bin/sh\nprintf '%s|' \"$@\" >> '#{log}'\necho >> '#{log}'\n")
+      env = { 'PATH' => "#{dir}:#{BundleSupportTest::SUPPORT}/bin:/usr/bin:/bin", 'TM_FILEPATH' => '/Users/me/site/a b.html', 'TM_PROJECT_DIRECTORY' => '/Users/me/site' }
+      run_command('Open Document in Running Browsers.tmCommand', '', env)
+      assert_equal [
+        "-g|-a|/System/Volumes/Preboot/Cryptexes/App/System/Applications/Safari.app|file:///Users/me/site/a b.html|\n",
+        "-g|-a|/Applications/Google Chrome Canary.app|file:///Users/me/site/a b.html|\n",
+        "-g|-a|/Applications/Firefox.app|file:///Users/me/site/a b.html|\n",
+      ], File.readlines(log)
+
+      File.delete(log)
+      run_command('Open Document in Running Browsers.tmCommand', '', env.merge('TM_PROJECT_SITEURL' => 'http://example.com/'))
+      assert_equal 3, File.readlines(log).size
+      assert_includes File.read(log), "|http://example.com/a b.html|"
+    end
+  end
+
   # =======================
   # = Persistent includes =
   # =======================
