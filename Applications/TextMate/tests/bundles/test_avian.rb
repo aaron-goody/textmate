@@ -20,7 +20,7 @@ class TestAvianBundle < Minitest::Test
       File.write(dialog, <<~'SH')
         #!/bin/sh
         case "$1 $2" in
-          "nib --load")  echo 1 ;;
+          "nib --load")  printf 1 ;;
           "nib --modal") printf '<plist version="1.0"><dict><key>eventInfo</key><dict><key>returnArgument</key><string>%s</string></dict></dict></plist>' "$STUB_STRING" ;;
           *)             echo "unexpected dialog call: $*" >&2; exit 1 ;;
         esac
@@ -47,10 +47,12 @@ class TestAvianBundle < Minitest::Test
   def test_encrypt_then_decrypt
     secret, err, status = run_command('Encrypt on Save', stdin: "Top secret ünïcødé\n", env: { 'STUB_STRING' => 'pa$$ word' })
     assert status.success?, err
+    assert_empty err
     assert secret.b.start_with?('Salted__'), 'expected openssl output'
 
     plain, err, status = run_command('Decrypt (Auto-detect)', stdin: secret, env: { 'STUB_STRING' => 'pa$$ word' })
     assert status.success?, err
+    assert_empty err
     assert_equal "Top secret ünïcødé\n", plain.force_encoding('UTF-8')
   end
 
