@@ -48,13 +48,13 @@ These commmands operate on the selected files/folders in the project, or the act
 
 *	__Blame__
 
-	Displays a line-by-line history of the active file, showing you who wrote which line in what revision.	 Click a line to jump to it in an editor window.  Hover over a revision number or author name to see when the corresponding line was last changed. The date format is [adjustable](#tm_svn_date_format). Requires access to the repository.
+	Displays a line-by-line history of the active file, showing you who wrote which line in what revision.	 Hover over a line to see the commit message of its revision. Requires access to the repository.
 
 *	__Info__
 
 	Displays detailed information about the selected files, including the type of file, who last changed the file, the date file was last changed, the repository URL to the file, and other information. Does not require access to the repository.
 
-	Some parameters are configurable via shell variables; see the [Configuration Options](#tm_svn_info) section below.
+	The date format is [adjustable](#tm_svn_date_format).
 
 *	__Log__
 	
@@ -120,47 +120,28 @@ These shell variables allow you to tweak the behavior of the certain commands if
 ## Tools
 
 *	`$TM_SVN` (default: `svn`)
-	
+
 	the path to your svn executable. Must be reachable either as an absolute path or as a relative path from the shell PATH environment variable.
-	
+
 *	`$TM_SVN_DIFF_CMD` (default: not set)
-	
-	Allows you to set a command that should be used to present file differences. If you want use Apple’s FileMerge application, use [`fmdiff`](http://ssel.vub.ac.be/ssel/internal:fmdiff).
+
+	A command Subversion should use to produce differences instead of its internal diff (see `--diff-cmd` in `svn help diff`). It is called with diff(1)-style arguments (`-u -L «label» -L «label» «old file» «new file»`), so graphical tools such as `opendiff` need a small wrapper script.
 
 ## Date Format
 
-*	&lt;a name="tm_svn_date_format"&gt;`$TM_SVN_DATE_FORMAT`&lt;/a&gt; (default: not set&amp;mdash;no changes, just show what SVN shows)
-	
-	A date format string that allows you to tweak the format in which Blame, Log and Info show you dates.\
-	See [strftime(3)](http://developer.apple.com/documentation/Darwin/Reference/ManPages/man3/strftime.3.html "man page for strftime(3)") for what you can enter here.
+*	&lt;a name="tm_svn_date_format"&gt;`$TM_SVN_DATE_FORMAT`&lt;/a&gt; (default: like `svn log`, e.g. `2024-05-01 14:03:12 +0200 (Wed, 01 May 2024)`)
 
-## Blame, Info, and Log Options
+	A date format string for the dates shown by Log and Info, in local time. See `man 3 strftime` for what you can enter here.
 
-*	`$TM_SVN_CLOSE` (default: false)
-	
-	Adjust whether the windows of Blame and Info close when you click on a link which opens a file in TM.  Set it to `1` or `true` if windows should close or to something else if they should not.
-	
-*	&lt;a name="tm_svn_log"&gt;`$TM_SVN_LOG_RANGE`&lt;/a&gt; (default: `BASE:1`)
-	
-	The default range to query for log messages.
-	
+## Log Options
+
+*	&lt;a name="tm_svn_log"&gt;`$TM_SVN_LOG_RANGE`&lt;/a&gt; (default: not set&amp;mdash;every revision up to the working copy’s, i.e. `BASE:1`)
+
+	The range of revisions to show log messages for, as for `svn log -r`, e.g. `HEAD:1` to include revisions newer than the working copy.
+
 *	`$TM_SVN_LOG_LIMIT` (default: 15)
-	
-	The number of messages to show.	 0 means no limit.
 
-*	&lt;a name="tm_svn_info"&gt;`$TM_SVN_INFO_HIDE`&lt;/a&gt; (default: nothing)
-
-	Here you can adjust what keys of the info stream you don't want to see, it is case insensitive and a comma (,) separated list.
-	If you enter a `*`, it is assumed that you want to hide all vars, if so, you can make some values visible again with `$TM_SVN_INFO_SHOW`.
-
-*	`$TM_SVN_INFO_SHOW` (default: everything else)
-
-	This is also a comma separated list of keys, it just makes sense if you did hide all with the above var.
-	`*` has no special meaning here. Everything you enter here will be shown if you want to hide everything else.
-
-*	`$TM_SVN_IGNORE_BAD_LINES` (default: not set)
-
-	By setting this variable, Log will not print unexpected text that may appear at the beginning of Subversion's output. This could be useful if you frequently see this output but you deem it safe to ignore.
+	The number of messages to show. 0 means no limit.
 
 EOF
 </string>

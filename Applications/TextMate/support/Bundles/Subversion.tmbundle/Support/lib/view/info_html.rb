@@ -1,4 +1,5 @@
 require 'erb'
+require File.dirname(__FILE__) + '/../subversion'
 require File.dirname(__FILE__) + '/../model/info'
 require ENV['TM_SUPPORT_PATH'] + '/lib/web_preview'
 require ENV['TM_SUPPORT_PATH'] + '/lib/escape'
@@ -19,7 +20,7 @@ module Subversion
               <h4>Last Changed…</h4>
               <table class="blame">
                 <tr><th>Revision</th><th>Author</th><th>Date</th></tr>
-                <tr><td><%= e.commit.revision %></td><td><%= htmlize e.commit.author %></td><td><%= e.commit.date %></td></tr>
+                <tr><td><%= e.commit.revision %></td><td><%= htmlize e.commit.author %></td><td><%= htmlize Subversion.format_date(e.commit.date) %></td></tr>
               </table>
               <h4>Repository…</h4>
               <table class="blame">

@@ -314,6 +314,21 @@ class TestSubversion < Minitest::Test
     assert_includes out, "Show Changes</a>"
   end
 
+  def test_log_settings
+    file = File.join(@work, 'file.txt')
+    log_args = -> { svn_args.slice_before('info').first }
+    out, err, status = run_script('bin/log.rb', file, extra: { 'TZ' => 'Europe/Berlin' })
+    assert_equal 205, status.exitstatus, err
+    assert_equal [ 'log', '--xml', '-l', '15', '--verbose', file ], log_args.call
+    assert_includes out, '<td>2012-01-03 12:00:00 +0100 (Tue, 03 Jan 2012)</td>'
+
+    FileUtils.rm_f(File.join(@dir, 'svn.args'))
+    out, err, status = run_script('bin/log.rb', file, extra: { 'TM_SVN_LOG_LIMIT' => '0', 'TM_SVN_LOG_RANGE' => 'HEAD:1', 'TM_SVN_DATE_FORMAT' => '%d.%m.%Y', 'TZ' => 'UTC' })
+    assert_equal 205, status.exitstatus, err
+    assert_equal [ 'log', '--xml', '-r', 'HEAD:1', '--verbose', file ], log_args.call
+    assert_includes out, '<td>03.01.2012</td>'
+  end
+
   def test_info_view
     out, err, status = run_script('bin/info.rb', File.join(@work, 'file.txt'))
     assert_equal 205, status.exitstatus, err

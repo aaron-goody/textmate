@@ -20,6 +20,13 @@ module Subversion
       ENV['TM_SVN'] || 'svn'
     end
 
+    # A date as shown in Log and Info: $TM_SVN_DATE_FORMAT (strftime), else
+    # like svn shows it, in local time.
+    def format_date(time)
+      return time unless time.respond_to?(:strftime)
+      time.getlocal.strftime(ENV['TM_SVN_DATE_FORMAT'].to_s.empty? ? '%Y-%m-%d %H:%M:%S %z (%a, %d %b %Y)' : ENV['TM_SVN_DATE_FORMAT'])
+    end
+
     def esc(value)
       if value.kind_of?(Array)
         value.map { |element| esc(element) }

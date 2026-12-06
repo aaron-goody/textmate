@@ -46,7 +46,7 @@ module Subversion
           <% r = e.rev %>
           <tr><th>Revision:</th><td><%= r %></td></tr>
           <tr><th>Author:</th>  <td><%= htmlize e.author %></td></tr>
-          <tr><th>Date:</th>    <td><%= e.date %></td></tr>
+          <tr><th>Date:</th>    <td><%= htmlize Subversion.format_date(e.date) %></td></tr>
           <tr><th>Changed Files:</th>
             <td>
               <a id="r<%= r %>_show" href="javascript:toggle_filelist_display('r<%= r %>', true);">show (<%= e.paths.size %>)</a>
