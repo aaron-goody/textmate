@@ -13,7 +13,7 @@ module Subversion
         abort "Unable to determine checkout revision" unless lines.pop =~ /revision (\d+).$/
         @checkout_result = CheckoutResult.new(base, $1)
         lines.each do |line|
-          line.scan /^(.)(.)(.)\s\s(.+)$/ do |item_code, property_code, lock_code, relative_path|
+          line.scan(/^(.)(.)(.)\s\s(.+)$/) do |item_code, property_code, lock_code, relative_path|
             @checkout_result.add_item(item_code, property_code, lock_code, relative_path)
           end
         end

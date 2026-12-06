@@ -1,0 +1,338 @@
+require_relative 'helper'
+require 'fileutils'
+require 'tmpdir'
+
+# Subversion bundle: models parse `svn … --xml` / plain output, views and
+# Support/bin scripts turn them into HTML. svn is replaced by a fake script
+# replaying captured output, so these tests run without Subversion installed.
+class TestSubversion < Minitest::Test
+  BUNDLE  = File.join(BundlesTest::DIR, 'Subversion.tmbundle')
+  SUPPORT = File.join(BUNDLE, 'Support')
+
+  ENV['TM_BUNDLE_SUPPORT'] = SUPPORT
+  require File.join(SUPPORT, 'lib', 'subversion')
+
+  STATUS_XML = <<~XML
+    <?xml version="1.0" encoding="UTF-8"?>
+    <status>
+    <target path="/repo/wc">
+    <entry path="/repo/wc/modified.txt">
+    <wc-status props="none" item="modified" revision="3">
+    <commit revision="2"><author>alice</author><date>2012-01-02T10:00:00.000000Z</date></commit>
+    </wc-status>
+    </entry>
+    <entry path="/repo/wc/new file.txt">
+    <wc-status props="none" item="unversioned"></wc-status>
+    </entry>
+    <entry path="/repo/wc/locked.txt">
+    <wc-status props="modified" item="added" copied="true" wc-locked="true">
+    <lock><token>opaquelocktoken:1</token><owner>bob</owner><created>2012-01-03T10:00:00.000000Z</created></lock>
+    </wc-status>
+    </entry>
+    </target>
+    </status>
+  XML
+
+  LOG_XML = <<~XML
+    <?xml version="1.0" encoding="UTF-8"?>
+    <log>
+    <logentry revision="2">
+    <author>bob</author>
+    <date>2012-01-03T11:00:00.000000Z</date>
+    <paths>
+    <path action="M" kind="file">/trunk/file.txt</path>
+    <path action="D" kind="file">/trunk/old &amp; gone.txt</path>
+    </paths>
+    <msg>Fix &lt;things&gt;
+    second line</msg>
+    </logentry>
+    <logentry revision="1">
+    <author>alice</author>
+    <date>2012-01-02T10:00:00.000000Z</date>
+    <paths>
+    <path action="A" kind="file">/trunk/file.txt</path>
+    </paths>
+    <msg>Initial “import”</msg>
+    </logentry>
+    </log>
+  XML
+
+  INFO_XML = <<~XML
+    <?xml version="1.0" encoding="UTF-8"?>
+    <info>
+    <entry kind="file" path="file.txt" revision="2">
+    <url>https://svn.example.com/repo/trunk/file.txt</url>
+    <repository><root>https://svn.example.com/repo</root><uuid>8f1d2c3e-0000-0000-0000-000000000000</uuid></repository>
+    <wc-info><schedule>normal</schedule><text-updated>2012-01-03T11:00:00.000000Z</text-updated><checksum>abc</checksum></wc-info>
+    <commit revision="2"><author>bob</author><date>2012-01-03T11:00:00.000000Z</date></commit>
+    </entry>
+    </info>
+  XML
+
+  BLAME_XML = <<~XML
+    <?xml version="1.0" encoding="UTF-8"?>
+    <blame>
+    <target path="file.txt">
+    <entry line-number="1"><commit revision="1"><author>alice</author><date>2012-01-02T10:00:00.000000Z</date></commit></entry>
+    <entry line-number="2"><commit revision="2"><author>bob</author><date>2012-01-03T11:00:00.000000Z</date></commit></entry>
+    </target>
+    </blame>
+  XML
+
+  UPDATE_TEXT = <<~OUT
+    Updating '.':
+    U    file.txt
+    A    dir/new.txt
+     U   props.txt
+    Updated to revision 5.
+  OUT
+
+  CHECKOUT_TEXT = <<~OUT
+    A    wc/file.txt
+    A    wc/dir
+    Checked out revision 7.
+  OUT
+
+  def setup
+    @dir  = File.realpath(Dir.mktmpdir('svn_test'))
+    @work = File.join(@dir, 'wc')
+    @bin  = File.join(@dir, 'bin')
+    FileUtils.mkdir_p([ @work, @bin ])
+    File.write(File.join(@work, 'file.txt'), "line one\n<line> two\n")
+    { 'status' => STATUS_XML, 'log' => LOG_XML, 'info' => INFO_XML, 'blame' => BLAME_XML, 'update' => UPDATE_TEXT,
+      'cat' => File.read(File.join(@work, 'file.txt')) }.each { |cmd, out| File.write(File.join(@dir, "#{cmd}.out"), out) }
+    fake('svn', <<~SH)
+      #!/bin/sh
+      for arg in "$@"; do printf '%s\\n' "$arg"; done >> "#{@dir}/svn.args"
+      cat "#{@dir}/$1.out" 2>/dev/null; exit 0
+    SH
+    # Dialog2: `-a nib` opens a window and prints its token; ignore the rest.
+    fake('dialog', "#!/bin/sh\ncat >/dev/null\ncase \"$1\" in -a) echo 1;; esac\n")
+  end
+
+  def teardown
+    FileUtils.rm_rf(@dir)
+  end
+
+  def fake (name, script)
+    File.write(File.join(@bin, name), script)
+    File.chmod(0755, File.join(@bin, name))
+  end
+
+  def env (extra = {})
+    {
+      'TM_BUNDLE_SUPPORT'    => SUPPORT,
+      'TM_BUNDLED_RUBY'      => RbConfig.ruby,
+      'PATH'                 => [ File.join(SUPPORT, 'bin'), @bin, File.join(BundleSupportTest::SUPPORT, 'bin'), ENV['PATH'] ].join(':'),
+      'TM_SVN'               => File.join(@bin, 'svn'),
+      'DIALOG'               => File.join(@bin, 'dialog'),
+      'TM_THEME_PATH'        => File.join(BundlesTest::DIR, 'Themes.tmbundle', 'Support', 'web-themes'),
+      'HOME'                 => @dir,
+      'TM_FILEPATH'          => File.join(@work, 'file.txt'),
+      'TM_DIRECTORY'         => @work,
+      'TM_PROJECT_DIRECTORY' => @work,
+      'TM_SELECTED_FILES'    => nil,
+    }.merge(extra)
+  end
+
+  # Run a Support script the way the commands do; returns [stdout, stderr, status].
+  # Runs with deprecation warnings on (chilled strings etc.); stderr omits
+  # warnings from Bundle Support, which is covered by its own tests.
+  def run_script (script, *args, stdin: '', extra: {})
+    out, err, status = Open3.capture3(env(extra), RbConfig.ruby, '-W:deprecated', '--', File.join(SUPPORT, script), *args, stdin_data: stdin, chdir: @work)
+    [ out, without_bundle_support_warnings(err), status ]
+  end
+
+  def without_bundle_support_warnings (err)
+    err.lines.reject { |line| line.start_with?(BundleSupportTest::SUPPORT) && line.include?(': warning: ') }.join
+  end
+
+  def svn_args
+    File.read(File.join(@dir, 'svn.args')).split("\n")
+  end
+
+  # ---- models ------------------------------------------------------------
+
+  def test_status_codes
+    assert_equal 'modified', Subversion::StatusCodes.status('M')
+    assert_equal 'unversioned', Subversion::StatusCodes.status('?')
+    assert_equal '?', Subversion::StatusCodes.code('unversioned')
+  end
+
+  def test_status_listing
+    status = Subversion::StatusListing::XmlParser.new(STATUS_XML).status
+    assert_equal 3, status.entries.size
+    assert_equal [ 'modified.txt', 'new file.txt', 'locked.txt' ], status.paths('/repo/wc/')
+    assert_equal 'M:?:AM+LK', status.commit_window_code_string
+    assert_equal 'alice', status.entries.first['wc-status']['commit']['author']
+    assert_equal Time.utc(2012, 1, 3, 10), status.entries.last['wc-status']['lock']['created']
+  end
+
+  def test_log
+    log = Subversion::Log::XmlParser.new(LOG_XML).log
+    assert_equal [ 1, 2 ], log.revisions
+    entry = log.ordered_entries.first
+    assert_equal 2, entry.rev
+    assert_equal 'bob', entry.author
+    assert_equal "Fix <things>\nsecond line", entry.msg
+    assert_equal({ '/trunk/file.txt' => 'M', '/trunk/old & gone.txt' => 'D' }, entry.paths)
+    assert_equal 'Initial “import”', log.entries[1].msg
+  end
+
+  def test_info
+    entry = Subversion::Info::XmlParser.new(INFO_XML).info.entries.first
+    assert_equal 'file.txt', entry.path
+    assert_equal 'https://svn.example.com/repo', entry.repository.root
+    assert_equal 'bob', entry.commit.author
+    assert_equal Time.utc(2012, 1, 3, 11), entry.wc_info.text_updated
+  end
+
+  def test_blame
+    logs = { 'file.txt' => Subversion::Log::XmlParser.new(LOG_XML).log }
+    blame = Subversion::Blame::XmlParser.new(BLAME_XML, { 'file.txt' => "line one\nline two\n" }, logs).blame
+    path = blame.paths.first
+    assert_equal 'file.txt', path.path
+    assert_equal [ 1, 2 ], path.lines.keys.sort
+    assert_equal 'line two', path.lines[2].content
+    assert_equal 'bob', path.lines[2].author
+  end
+
+  def test_update_result
+    result = Subversion::UpdateResult::PlainTextParser.new(@work, UPDATE_TEXT).update_result
+    assert result.updates?
+    assert_equal '5', result.revision
+    assert_equal [ 'file.txt', 'dir/new.txt', 'props.txt' ], result.items.map(&:relative_path)
+    assert_equal [ 'updated', 'added', nil ], result.items.map(&:item_status)
+    assert_equal 'updated', result.items.last.property_status
+  end
+
+  def test_checkout_result
+    result = Subversion::CheckoutResult::PlainTextParser.new(@work, CHECKOUT_TEXT).checkout_result
+    assert_equal '7', result.revision
+    assert_equal [ 'wc/file.txt', 'wc/dir' ], result.items.map(&:relative_path)
+    assert_equal "txmt://open?url=file://#{File.realpath(@work)}/wc/file.txt", result.items.first.tm_url
+  end
+
+  def test_commit_result
+    result = Subversion::CommitResult.new("Sending        file.txt\nTransmitting file data .\nCommitted revision 8.\n")
+    assert result.commits?
+    assert_equal 'Committed revision 8.', result.to_s
+    assert_equal [ 'file.txt' ], result.files
+    refute Subversion::CommitResult.new("\n").commits?
+  end
+
+  def test_esc
+    assert_equal [ 'a', 'b@2x.png@' ], Subversion.esc([ 'a', Pathname.new('b@2x.png') ])
+  end
+
+  # ---- scripts -----------------------------------------------------------
+
+  def test_run_accepts_pathnames
+    # move.rb and rename.rb pass Pathname objects (they were Strings in 1.8).
+    out, err, status = Open3.capture3(env, RbConfig.ruby, '-W:deprecated', '-e', <<~'RUBY', chdir: @work)
+      require ENV['TM_BUNDLE_SUPPORT'] + '/lib/subversion'
+      print Subversion.run('mv', Pathname.new('a b.txt'), 'dir/c.txt')
+    RUBY
+    assert status.success?, err
+    assert_empty without_bundle_support_warnings(err)
+    assert_equal '', out
+    assert_equal [ 'mv', 'a b.txt', 'dir/c.txt' ], svn_args
+  end
+
+  def test_status_view
+    out, err, status = run_script('bin/status.rb', @work)
+    assert_equal 205, status.exitstatus, err # exit_show_html
+    assert_empty err
+    assert_includes out, 'Status for “wc”'
+    assert_match(%r{<td class="status_col modified">M</td>}, out)
+    assert_match(%r{<td class="status_col unversioned">\?</td>}, out)
+    assert_includes out, 'txmt://open?url=file:///repo/wc/new%20file.txt'
+    assert_equal [ 'status', '--xml', @work ], svn_args
+  end
+
+  def test_log_view
+    out, err, status = run_script('bin/log.rb', File.join(@work, 'file.txt'))
+    assert_equal 205, status.exitstatus, err
+    assert_empty err
+    assert_match(/repo_url = "https[^"]*svn\.example\.com\/repo";/, out)
+    assert_includes out, 'Fix &lt;things><br>'
+    assert_includes out, 'Initial “import”'
+    assert_match(/javascript:cat\('[^']*gone.txt','1'\)/, out) # deleted in r2: show r1
+    assert_includes out, "Show Changes</a>"
+  end
+
+  def test_info_view
+    out, err, status = run_script('bin/info.rb', File.join(@work, 'file.txt'))
+    assert_equal 205, status.exitstatus, err
+    assert_empty err
+    assert_includes out, '<h3>file.txt (r2)</h3>'
+    assert_includes out, '<td>bob</td>'
+  end
+
+  def test_blame_view
+    File.write(File.join(@dir, 'cat.out'), "line one\n<line> two\n")
+    out, err, status = run_script('bin/blame.rb', File.join(@work, 'file.txt'), extra: { 'TM_LINE_NUMBER' => '2' })
+    assert_equal 205, status.exitstatus, err
+    assert_empty err
+    assert_includes out, '<td class="namecol current_line">bob</td>'
+    assert_includes out, '&lt;line> two'
+    assert_includes out, 'title="Initial “import”"'
+  end
+
+  def test_update_view
+    out, err, status = run_script('bin/update.rb', @work)
+    assert_equal 205, status.exitstatus, err
+    assert_empty err
+    assert_includes out, 'Updated to r5'
+    assert_includes out, '<td class="status_col updated">U</td>'
+    assert_includes out, '>dir/new.txt</a>'
+  end
+
+  def test_tmsvn_dispatches_on_tmruby
+    out, err, status = run_script('bin/tmsvn.rb', 'status', @work)
+    assert_equal 205, status.exitstatus, err
+    assert_includes out, 'Status for “wc”'
+  end
+
+  def test_cat
+    out, err, status = run_script('bin/cat.rb', '--revision=3', File.join(@work, 'file.txt'))
+    assert status.success?, err
+    assert_equal "line one\n<line> two\n", out
+    assert_equal [ 'cat', '--revision', '3', File.join(@work, 'file.txt') ], svn_args
+  end
+
+  def test_diff_to_stdout
+    File.write(File.join(@dir, 'diff.out'), "Index: file.txt\n===\n--- file.txt\n+++ file.txt\n@@ -1 +1 @@\n-a\n+b\n")
+    out, err, status = run_script('bin/diff.rb', '--revision=BASE', '--external', File.join(@work, 'file.txt'))
+    assert status.success?, err
+    assert_includes out, "-a\n+b\n"
+    assert_equal [ 'diff', '-r', 'BASE', 'file.txt' ], svn_args
+  end
+
+  def test_commit_helper
+    out, err, status = run_script('bin/commit_helper.rb', 'add', '/repo/wc')
+    assert status.success?, err
+    assert_equal "M:?:AM+LK\n", out
+  end
+
+  def test_format_status
+    svn_status = "M       modified.txt\n?       new file.txt\nA  +    added.txt\nsvn: warning: something\n"
+    out, err, status = run_script('format_status.rb', '--status', stdin: svn_status,
+                                  extra: { 'TM_SELECTED_FILES' => "'#{@work}'" })
+    assert status.success?, err
+    assert_empty err
+    assert_includes out, 'Status for &ldquo;wc&rdquo;'
+    assert_match(/title="File Modified" id="status1">\s*M\s*</, out)
+    assert_match(/title="History Added" id="status3">\s*\+\s*</, out)
+    assert_includes out, %q{svnAddFile('&quot;new file.txt&quot;', 2, '&quot;new file.txt&quot;')}
+    assert_includes out, '<div class="error">svn: warning: something'
+    assert_includes out, "StatusMap['?'] = 'unknown'"
+  end
+
+  def test_commands_use_tmruby
+    BundlesTest.ruby_sources(BUNDLE) # sanity: bundle parses
+    Dir.glob(File.join(BUNDLE, 'Commands', '*')).each do |path|
+      refute_match(/ruby18|ruby20/, File.read(path), path)
+    end
+  end
+end

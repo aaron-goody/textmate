@@ -10,7 +10,7 @@ module Subversion
     class PlainTextParser
       attr_reader :update_result
       def initialize(base, text)
-        verbages = text.scan /(\w+)(?: to)? revision (\d+).$/
+        verbages = text.scan(/(\w+)(?: to)? revision (\d+).$/)
         abort "Failed to parse result output: found no verbage lines" if verbages.empty?
         @update_result = UpdateResult.new(base, verbages[0][1], verbages.any? {|v| v[0] == "Updated"})
         text.scan(/^(.)(.)(.)\s\s(.+)$/) do |item_code, property_code, lock_code, relative_path|
@@ -52,7 +52,7 @@ module Subversion
       end
     end
     
-    attr_reader :base, :revision, :items
+    attr_reader :base, :items
     attr_accessor :revision
     
     def initialize(base, revision, updates = false)

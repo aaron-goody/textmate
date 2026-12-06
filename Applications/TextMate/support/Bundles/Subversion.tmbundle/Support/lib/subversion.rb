@@ -33,6 +33,7 @@ module Subversion
     end
 
     def run(*cmd, &error_handler)
+      cmd = cmd.flatten.map { |arg| arg.kind_of?(Pathname) ? arg.to_s : arg } # Pathname#to_str is gone (1.9)
       out, err = TextMate::Process.run(svn, cmd, :buffer => false)
     
       if error_handler.nil?
@@ -83,11 +84,10 @@ module Subversion
     
     def update(base, files, user_options = {})
       options = {:quiet => false}.merge! user_options
-      result = nil
       updater = Proc.new do
         Dir.chdir(base) do
           update_text = Subversion.run("update", *files)
-          result = Subversion::UpdateResult::PlainTextParser.new(base, update_text).update_result
+          Subversion::UpdateResult::PlainTextParser.new(base, update_text).update_result
         end
       end        
       if options[:quiet]
