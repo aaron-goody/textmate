@@ -184,6 +184,24 @@ class TestPHPBundle < Minitest::Test
     assert_equal "parent\t", out
   end
 
+  # create_function() is gone since PHP 8.
+  def test_support_php_uses_no_removed_functions
+    Dir.glob(File.join(SUPPORT, '**', '*.php')).each do |path|
+      refute_match(/\bcreate_function\s*\(/, File.read(path), path)
+    end
+  end
+
+  def test_textmate_php_error_handler
+    php = ENV['TM_PHP'] || %w[ /opt/homebrew/bin/php /usr/local/bin/php /opt/local/bin/php ].find { |p| File.executable?(p) } or skip 'php not found'
+    lib = File.join(SUPPORT, 'textmate.php')
+    out, err, status = Open3.capture3(php, '-d', 'display_errors=0', '-r', "define('TEXTMATE_ERRORS', 1); include #{lib.inspect}; echo 'ok'; trigger_error('x', E_USER_WARNING);")
+    assert status.success?, err
+    assert out.start_with?('ok'), out
+    assert_operator out.size, :>, 2, 'error handler is printed at shutdown'
+    out, = Open3.capture2(php, '-r', "define('TEXTMATE_ERRORS', 1); include #{lib.inspect}; echo 'ok';")
+    assert_equal 'ok', out
+  end
+
   def test_jump_to_included_file
     File.write(File.join(@dir, 'inc.php'), '')
     mate = fake_tool('mate', "echo \"$@\" >'#{@dir}/mate.log'\n")

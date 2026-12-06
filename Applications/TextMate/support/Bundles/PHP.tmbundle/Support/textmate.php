@@ -34,10 +34,10 @@ function textmate_print_error_handler() {
  * of the page will invalidate it)
  */
 if (defined('TEXTMATE_ERRORS')) {
-    register_shutdown_function(create_function('', '
-        if (!function_exists("error_get_last") || error_get_last())
-            textmate_print_error_handler();'
-    ));
+    register_shutdown_function(function () {
+        if (!function_exists('error_get_last') || error_get_last())
+            textmate_print_error_handler();
+    });
 }
 
 /*
