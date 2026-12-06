@@ -1,3 +1,7 @@
 build.ninja
 local.rave
 Frameworks/license/src/revoked_serials.cc
+
+# Python bytecode (tests run bundle Python in place)
+__pycache__/
+*.py[co]
