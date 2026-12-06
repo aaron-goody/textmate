@@ -134,8 +134,8 @@ module TextMate
           Thread.new { (io[0][1] << options[:input]).close }
         end
 
-        out = ""
-        err = ""
+        out = +""
+        err = +""
 
         block ||= proc { |str, fd|
           case fd
