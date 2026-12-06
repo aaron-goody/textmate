@@ -36,4 +36,17 @@ class TestBundleRubySources < Minitest::Test
       assert_empty legacy, "Port to tmruby (bundle code) or ${TM_RUBY:-ruby} (user code):\n" + legacy.join("\n")
     end
   end
+
+  # Shebangs are not the only way to call the shims (e.g. `ruby18 <<-'RUBY'` in a shell
+  # command): no file may mention them, except the shims themselves, vendored code and
+  # grammar test files.
+  def test_no_ruby18_anywhere
+    shims = %w[ ruby18 ruby20 tmruby ].map { |name| File.join(BundleSupportTest::SUPPORT, 'bin', name) }
+    hits = Dir.glob(File.join(BundlesTest::DIR, '*.tmbundle', '**', '*')).sort.filter_map do |path|
+      next if File.directory?(path) || shims.include?(path) || path.match?(%r{/(?:vendor|Tests)/})
+      next if File.basename(path).match?(/\.(?:png|gif|jpe?g|icns|tiff|gz|nib)\z/)
+      path.delete_prefix(BundlesTest::DIR + '/') if File.binread(path).match?(/\bruby(?:18|20)\b/n)
+    end
+    assert_empty hits, hits.join("\n")
+  end
 end

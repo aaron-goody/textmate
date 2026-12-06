@@ -7,9 +7,9 @@ module BundlesTest
   DIR     = File.expand_path('../../support/Bundles', __dir__)
   BUNDLES = Dir.glob(File.join(DIR, '*.tmbundle')).sort
 
+  ITEM_DIRS      = %w[ Commands DragCommands ]
   RUBY_SHEBANG   = %r{\A#!\s*(?:/usr/bin/env\s+)?(?:\S*/)?(ruby(?:18|20)?|tmruby|macruby)\b}
   LEGACY_SHEBANG = %r{\A#!\s*(?:/usr/bin/env\s+)?(?:\S*/)?ruby(?:18|20)\b}
-  ITEM_DIRS      = %w[ Commands DragCommands ]
 
   # Bundles vendored from upstream that have not been ported to Ruby 4 yet:
   # their checks are skipped. Remove a bundle once it passes.
@@ -37,17 +37,30 @@ module BundlesTest
       res << Source.new(bundle, path.delete_prefix(bundle + '/'), code, first_line[RUBY_SHEBANG] ? first_line.chomp : nil)
     end
 
-    ITEM_DIRS.each do |dir|
-      Dir.glob(File.join(bundle, dir, '*.{plist,tmCommand,tmDragCommand}')).sort.each do |path|
-        item = OSX::PropertyList.load(File.binread(path)) rescue next
-        code = item['command'].to_s
+    # Every property list outside Support (commands, drag commands, macros, templates, preferences, …):
+    # any string value that starts with a Ruby shebang is a script.
+    Dir.glob(File.join(bundle, '**', '*')).sort.each do |path|
+      next if File.directory?(path) || path.start_with?(File.join(bundle, 'Support') + '/')
+      next unless path.match?(/\.(?:plist|tm[A-Za-z]+)\z/)
+      item = OSX::PropertyList.load(File.binread(path)) rescue next
+      each_string(item) do |code, keys|
         first_line = code.lines.first.to_s
         next unless first_line.match?(RUBY_SHEBANG)
-        res << Source.new(bundle, "#{path.delete_prefix(bundle + '/')} (#{item['name']})", code, first_line.chomp)
+        name = item.is_a?(Hash) && item['name'] ? " (#{item['name']})" : ''
+        res << Source.new(bundle, "#{path.delete_prefix(bundle + '/')}#{name} #{keys.join('.')}".rstrip, code, first_line.chomp)
       end
     end
 
     res
+  end
+
+  # Yield every string in a property list with the keys/indexes leading to it.
+  def each_string (obj, keys = [], &block)
+    case obj
+    when String then yield obj, keys
+    when Hash   then obj.each { |key, value| each_string(value, keys + [ key ], &block) }
+    when Array  then obj.each_with_index { |value, i| each_string(value, keys + [ i ], &block) }
+    end
   end
 
   # Compile code with the running Ruby; returns [ok, messages].
