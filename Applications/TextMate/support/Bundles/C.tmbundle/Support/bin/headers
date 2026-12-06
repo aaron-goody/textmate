@@ -1,4 +1,4 @@
-#!/usr/bin/env ruby18 -wKU
+#!/usr/bin/env tmruby -w
 # == Synopsis
 #
 # headers: find include headers
@@ -21,7 +21,6 @@
 #    this is used when searching the user domain
 
 require 'getoptlong'
-require 'rdoc/usage'
 require 'pathname'
 require 'set'
 
@@ -51,8 +50,8 @@ def compiler_search_path(domain = :system)
     end
 
     res = [ ]
-    list.grep(/^ (\S*)( \(framework directory\)$)?/) do
-      next unless File.exists? $1
+    list.each_line.grep(/^ (\S*)( \(framework directory\)$)?/) do
+      next unless File.exist? $1
       res << { :path => $1, :framework => ($2 ? true : false) }
     end
     res
@@ -133,7 +132,7 @@ def find_header_with_prefix(prefix, dirs)
         else
           Dir["{,*.framework/Frameworks/}#{prefix}*.framework/Headers"].map do |path|
             if path =~ /(?:.*\.framework\/Frameworks\/)?(.*)\.framework\/Headers/
-              if File.exists? "#{path}/#$1.h"
+              if File.exist? "#{path}/#$1.h"
                 paths << [ "#$1/#$1.h" ]
               else
                 paths << Dir["#{path}/[A-Za-z]*.h"]
@@ -146,6 +145,12 @@ def find_header_with_prefix(prefix, dirs)
     end
   end
   res.flatten.sort.uniq
+end
+
+# Print the comment at the top of this file (rdoc/usage is gone).
+def usage
+  puts File.read(__FILE__)[/^# == Synopsis\n(?:#.*\n)*/].gsub(/^# ?/, '')
+  exit
 end
 
 opts = GetoptLong.new(
@@ -163,7 +168,7 @@ basedir       = nil
 
 opts.each do |opt, arg|
   case opt
-    when '--help'    then RDoc::usage
+    when '--help'    then usage
     when '--search'  then full_search = arg
     when '--prefix'  then prefix_search = arg
     when '--domain'  then domain = arg.to_sym

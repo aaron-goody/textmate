@@ -1,4 +1,4 @@
-#!/usr/bin/env ruby18
+#!/usr/bin/env tmruby
 require ENV['TM_SUPPORT_PATH'] + "/lib/exit_codes"
 require "#{ENV['TM_SUPPORT_PATH']}/lib/escape"
 require "zlib"
@@ -19,7 +19,6 @@ def snippet_generator(cand, start)
   cand = cand.strip
   oldstuff = cand[0..-1].split("\t")
   stuff = cand[start..-1].split("\t")
-  stuffSize = stuff[0].size
   if oldstuff[0].count(":") == 1
     out = "${0:#{stuff[6]}}"
   elsif oldstuff[0].count(":") > 1
@@ -183,14 +182,14 @@ class CCompletion
   end
 
   def print
-    line = ENV['TM_CURRENT_LINE']
+    line = ENV['TM_CURRENT_LINE'].b # the line indices count bytes
     if ENV['TM_INPUT_START_LINE_INDEX']
-      caret_placement =ENV['TM_INPUT_START_LINE_INDEX'].to_i -1
+      caret_placement =ENV['TM_INPUT_START_LINE_INDEX'].to_i - 1
     else
       caret_placement =ENV['TM_LINE_INDEX'].to_i - 1
     end
 
-    backContext = line[1+caret_placement..-1].match /^[a-zA-Z0-9_]/
+    backContext = line[1+caret_placement..-1].match(/^[a-zA-Z0-9_]/)
 
     if backContext
       TextMate.exit_discard
@@ -199,10 +198,11 @@ class CCompletion
 
     alpha_and_caret = /[a-zA-Z_][_a-zA-Z0-9]*\(?$/
     if k = line[0..caret_placement].match(alpha_and_caret)
-      candidates = candidates_or_exit(k[0])
-      res = pop_up(candidates, k[0])
+      word = k[0].force_encoding('UTF-8') # only ASCII word characters
+      candidates = candidates_or_exit(word)
+      pop_up(candidates, word)
     else
-      res = ""
+      ""
     end
   end
 end

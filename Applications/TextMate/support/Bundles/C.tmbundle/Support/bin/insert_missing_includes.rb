@@ -1,4 +1,4 @@
-#!/usr/bin/env ruby18
+#!/usr/bin/env tmruby
 
 require 'set'
 require "zlib"
@@ -7,11 +7,12 @@ def find_include_lines(io)
   res = []
   in_synopsis = false
   io.each_line do |line|
+    line = line.scrub # man pages are not always UTF-8
     if in_synopsis then
       case line
-      when /^\.In (\S+)$/:              res << $1
-      when /^\.\w+ #include <(\S+)>$/:  res << $1
-      when /^\.Sh /:                    break
+      when /^\.In (\S+)$/             then res << $1
+      when /^\.\w+ #include <(\S+)>$/ then res << $1
+      when /^\.Sh /                   then break
       end
     elsif line =~ /^\.Sh SYNOPSIS/
       in_synopsis = true
@@ -31,7 +32,7 @@ functions = src.scan(/(?:(?!->).(?!@|\.).|^\s*)\b([a-z]+)(?=\()/).flatten.to_set
 
 # collect paths to all man files involved
 paths = functions.collect do |func|
-  %x{ man 2>/dev/null -WS2:3 #{func} }.scan(/.+/)
+  %x{ man 2>/dev/null -w -S 2:3 #{func} }.scan(/.+/)
 end.flatten.sort.uniq
 
 # harvest includes from man files
