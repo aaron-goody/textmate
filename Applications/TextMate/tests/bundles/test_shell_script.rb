@@ -74,26 +74,67 @@ class TestShellScriptBundle < Minitest::Test
     assert_equal "[--line][3:1][--set-mark][warning: note: Don't use ls. [SC2012]]", log[3]
   end
 
-  def test_open_terminal
-    project = File.join(@dir, 'my project')
-    Dir.mkdir(project)
-    File.write(File.join(project, 'a.sh'), '')
-    fake_tool('ps', "printf 'UCOMM\\nlaunchd\\niTerm2\\n'\n")
-    fake_tool('osascript', "cat >'#{@dir}/script.applescript'\n")
-    _out, err, status = run_command('Open directory in Terminal.plist', env: { 'TM_FILEPATH' => File.join(project, 'a.sh'), 'TM_SELECTED_FILE' => nil, 'TM_TERMINAL' => nil })
+  # =================
+  # = Open Terminal =
+  # =================
+
+  # Runs Open Terminal with fake ps (listing +processes+) and osascript;
+  # returns the AppleScript and the command line it was given.
+  def open_terminal (processes, env)
+    fake_tool('ps', "[ \"$*\" = '-x -o ucomm=' ] || exit 1\nprintf '%s\\n' #{processes.map { |p| "'#{p}'" }.join(' ')}\n")
+    fake_tool('osascript', "cat >'#{@dir}/script.applescript'\nprintf '%s\\n' \"$@\" >'#{@dir}/osascript.args'\n")
+    env = { 'TM_SELECTED_FILE' => nil, 'TM_FILEPATH' => nil, 'TM_DIRECTORY' => nil, 'TM_PROJECT_DIRECTORY' => nil,
+            'HOME' => @dir, 'TM_TERMINAL' => nil, 'TM_TERMINAL_USE_TABS' => nil }.merge(env)
+    _out, err, status = run_command('Open directory in Terminal.plist', env: env)
     assert status.success?, err
     assert_empty err
-    script = File.read(File.join(@dir, 'script.applescript'))
+    args = File.read(File.join(@dir, 'osascript.args')).lines(chomp: true)
+    assert_equal '-', args[0]
+    [ File.read(File.join(@dir, 'script.applescript')), args[1] ]
+  end
+
+  # The directory the command line changes to, in each shell the user may have.
+  def assert_changes_to (dir, cmd)
+    fake_tool('clear', '')
+    %w[ /bin/bash /bin/zsh /bin/sh ].select { |sh| File.executable?(sh) }.each do |sh|
+      out, err, status = Open3.capture3({ 'PATH' => "#{@bin}:/usr/bin:/bin" }, sh, '-c', cmd, chdir: '/')
+      assert status.success?, "#{sh}: #{err}"
+      assert_equal "#{dir}\n", out, sh
+    end
+  end
+
+  def test_open_terminal
+    project = File.join(File.realpath(@dir), %q{my "project" it's $HOME})
+    Dir.mkdir(project)
+    File.write(File.join(project, 'a.sh'), '')
+    script, cmd = open_terminal(%w[ launchd iTerm2 ], 'TM_FILEPATH' => File.join(project, 'a.sh'))
     assert_match(/tell application "iTerm2"/, script)
-    assert_includes script, %{write text "cd #{project.gsub(' ', '\\\\\\\\ ')}; clear; pwd"}
+    refute_match(/terminal|launch session/, script, 'no pre-3.0 iTerm dictionary')
+    assert_match(/create window with default profile/, script) # no window: a new one, without an extra tab
+    assert_equal "cd '#{project.gsub("'", %q{'\\\\''})}'; clear; pwd", cmd
+    assert_changes_to project, cmd
   end
 
   def test_open_terminal_uses_terminal_app
-    fake_tool('ps', "printf 'UCOMM\\nlaunchd\\n'\n")
-    fake_tool('osascript', "cat >'#{@dir}/script.applescript'\n")
-    _out, err, status = run_command('Open directory in Terminal.plist', env: { 'TM_DIRECTORY' => @dir, 'TM_FILEPATH' => nil, 'TM_SELECTED_FILE' => nil, 'TM_TERMINAL' => nil, 'TM_TERMINAL_USE_TABS' => nil })
-    assert status.success?, err
-    assert_match(/tell application "Terminal"/, File.read(File.join(@dir, 'script.applescript')))
+    script, cmd = open_terminal(%w[ launchd iTerm ], 'TM_DIRECTORY' => @dir)
+    assert_match(/tell application "Terminal"/, script)
+    assert_equal "cd '#{@dir}'; clear; pwd", cmd
+    script, = open_terminal(%w[ iTerm2 ], 'TM_DIRECTORY' => @dir, 'TM_TERMINAL' => 'Terminal')
+    assert_match(/tell application "Terminal"/, script, 'TM_TERMINAL wins')
+  end
+
+  def test_open_terminal_picks_the_directory
+    sub = File.join(@dir, 'sub')
+    Dir.mkdir(sub)
+    File.write(File.join(@dir, 'file.txt'), '')
+    _, cmd = open_terminal([], 'TM_SELECTED_FILE' => sub, 'TM_FILEPATH' => File.join(@dir, 'file.txt'))
+    assert_equal "cd '#{sub}'; clear; pwd", cmd # a folder selected in the file browser
+    _, cmd = open_terminal([], 'TM_SELECTED_FILE' => File.join(@dir, 'file.txt'), 'TM_FILEPATH' => File.join(sub, 'x'))
+    assert_equal "cd '#{@dir}'; clear; pwd", cmd
+    _, cmd = open_terminal([], 'TM_FILEPATH' => File.join(@dir, 'gone.txt'), 'TM_PROJECT_DIRECTORY' => sub)
+    assert_equal "cd '#{sub}'; clear; pwd", cmd # unsaved: the project
+    _, cmd = open_terminal([], {})
+    assert_equal "cd '#{@dir}'; clear; pwd", cmd # home
   end
 
   # ================

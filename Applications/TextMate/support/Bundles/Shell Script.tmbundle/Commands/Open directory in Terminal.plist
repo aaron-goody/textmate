@@ -5,106 +5,23 @@
 	<key>beforeRunningCommand</key>
 	<string>nop</string>
 	<key>command</key>
-	<string>#!/usr/bin/env tmruby -w
-require ENV['TM_SUPPORT_PATH'] + '/lib/escape.rb'
+	<string>#!/bin/bash
+# Open a terminal (see tm_run_in_terminal) in the file browser’s selected
+# folder, else the folder of the selected or current file, the project
+# folder, or the home folder.
+for dir in "$TM_SELECTED_FILE" "$TM_FILEPATH" "$TM_DIRECTORY" "$TM_PROJECT_DIRECTORY" "$HOME"; do
+	[[ -n $dir &amp;&amp; -e $dir ]] &amp;&amp; break
+done
+[[ -n $dir &amp;&amp; -e $dir ]] || exit 0
+if [[ ! -d $dir ]]; then
+	dir=${dir%/*}
+	: "${dir:=/}"
+fi
 
-def find_directory
-  files = [ ENV['TM_SELECTED_FILE'], ENV['TM_FILEPATH'], ENV['TM_DIRECTORY'], ENV['TM_PROJECT_DIRECTORY'], ENV['HOME'] ]
-  res = files.find { |file| file &amp;&amp; File.exist?(file) }
-  res &amp;&amp; File.file?(res) ? File.split(res).first : res
-end
+# Quote for the shell running in the terminal (sh, bash, zsh, fish).
+q () { local s=${1//\'/\'\\\'\'}; printf "'%s'" "$s"; }
 
-def is_running(process)
-  all = `ps -U "$USER" -o ucomm`
-  all.lines.find { |cmd| process == cmd.strip }
-end
-
-def terminal_script_new_window(dir)
-  return &lt;&lt;-APPLESCRIPT
-    tell application "Terminal"
-      activate
-      do script "cd #{e_as(e_sh(dir))}; clear; pwd"
-    end tell
-APPLESCRIPT
-end
-
-def terminal_script_new_tab(dir)
-  return &lt;&lt;-APPLESCRIPT
-  tell application "Terminal"
-    activate
-    set originalContent to contents of tab in window 1
-    tell application "System Events"
-      repeat while "Terminal" is not name of (process 1 where frontmost is true)
-        delay 0.1
-      end repeat
-      tell process "Terminal" to keystroke "t" using command down
-    end tell
-    set startedAt to current date
-    repeat while (contents of tab in window 1) is originalContent
-      delay 0.1
-      if (current date) - startedAt &gt; 2 then
-        error "Could not open new tab"
-      end if
-    end repeat
-    do script "cd #{e_as(e_sh(dir))}; clear; pwd" in the last tab of window 1
-  end tell
-APPLESCRIPT
-end
-
-def iterm_legacy_script(dir)
-  return &lt;&lt;-APPLESCRIPT
-    tell application "iTerm"
-      activate
-      if exists the first terminal then
-        set myterm to the first terminal
-      else
-        set myterm to (make new terminal)
-      end if
-      tell myterm
-        activate current session
-        launch session "Default Session"
-        tell the last session
-          write text "cd #{e_as(e_sh(dir))}; clear; pwd"
-        end tell
-      end tell
-    end tell
-APPLESCRIPT
-end
-
-def iterm_script(dir)
-  return &lt;&lt;-APPLESCRIPT
-    tell application "iTerm2"
-      activate
-      if exists the first window then
-        set aWindow to the first window
-      else
-        set aWindow to (create window with default profile)
-      end if
-      tell aWindow
-        set newTab to (create tab with default profile)
-        tell newTab
-          repeat with aSession in sessions
-            tell aSession
-              write text "cd #{e_as(e_sh(dir))}; clear; pwd"
-            end tell
-          end repeat
-        end tell
-      end tell
-    end tell
-APPLESCRIPT
-end
-
-if dir = find_directory
-  script = nil
-  if ENV['TM_TERMINAL'] =~ /^iterm$/i || is_running('iTerm2')
-    script = iterm_script(dir)
-  elsif is_running('iTerm')
-    script = iterm_legacy_script(dir)
-  else
-    script = ENV['TM_TERMINAL_USE_TABS'] ? terminal_script_new_tab(dir) : terminal_script_new_window(dir)
-  end
-  IO.popen("osascript", "w") { |io| io &lt;&lt; script }
-end
+"$TM_SUPPORT_PATH/bin/tm_run_in_terminal" "cd $(q "$dir"); clear; pwd"
 </string>
 	<key>input</key>
 	<string>none</string>
