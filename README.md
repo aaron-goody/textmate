@@ -1,16 +1,27 @@
-# TextMate
+# TextMate (Aaron's version)
+
+A fork of [textmate/textmate](https://github.com/textmate/textmate)
+
+TextMate seems to be abandoned and MacroMates currently 404s, so I decided to fork TextMate and modernize it a bit.
+
+My most important goals:
+
+- Removing Intel-specific code to get ahead of Rosetta being removed from macOS
+- Moving the built-in bundles from Ruby 1.8 to a Ruby 4 embedded in TextMate (and keeping it up to date)
+- Generally modernizing things that need modernization.
+- Deciding how to handle things like the repository of bundles and other parts of TextMate that point to the original TextMate's version of these repositories (like auto-updates)
+
+Secondarily to that, I'm hoping to add pet features that I've long wish TextMate had!
+
+Making these changes using Claude Code with close supervision and direction. If software maintained with the help of AI isn't for you, maybe pass on this one! I've been a long time TextMate user and I hate the idea of seeing it die on the vine.
 
 ## Download
 
-You can [download TextMate from here](https://macromates.com/download).
+You can download the official TextMate from [its GitHub releases](https://github.com/textmate/textmate/releases).
 
 ## Feedback
 
-You can use [the TextMate mailing list](https://lists.macromates.com/listinfo/textmate) or [#textmate][] IRC channel on [freenode.net][] for questions, comments, and bug reports.
-
-You can also [contact MacroMates](https://macromates.com/support).
-
-Before you submit a bug report please read the [writing bug reports](https://github.com/textmate/textmate/wiki/writing-bug-reports) instructions.
+For this fork, feel free to open up a GitHub issue or PR. 
 
 ## Screenshot
 
@@ -18,10 +29,14 @@ Before you submit a bug report please read the [writing bug reports](https://git
 
 # Building
 
+TextMate builds on Apple Silicon only (arm64; there are no Intel builds).
+
 ## Setup
 
-To build TextMate, you need the following:
+To build TextMate, you need:
 
+ * [Xcode][] with Icon Composer (Xcode 26 or later) — `actool` and `ictool` build the app and document icons
+ * [Ruby][] 4.0.10 — runs `bin/rave`, the build file generator (pinned in `.tool-versions`)
  * [boost][]            — portable C++ source libraries
  * [Cap’n Proto][capnp] — serialization library
  * [multimarkdown][]    — marked-up plain text compiler
@@ -29,31 +44,30 @@ To build TextMate, you need the following:
  * [ragel][]            — state machine compiler
  * [sparsehash][]       — a cache friendly `hash_map`
 
-All this can be installed using either [Homebrew][] or [MacPorts][]:
+Install the libraries and tools with [Homebrew][]:
 
 ```sh
-# Homebrew
 brew install boost capnp google-sparsehash multimarkdown ninja ragel
-
-# MacPorts
-sudo port install boost capnproto multimarkdown ninja ragel sparsehash
 ```
 
-After installing dependencies, make sure you have a full checkout (including submodules) and then run `./configure` followed by `ninja`, for example:
+Then clone the repository including its submodules, tell the build where Homebrew is, and build:
 
 ```sh
-git clone --recursive https://github.com/textmate/textmate.git
+git clone --recursive https://github.com/aaron-goody/textmate.git
 cd textmate
+printf '%s\n' 'add FLAGS    "-I/opt/homebrew/include"' 'add LN_FLAGS "-L/opt/homebrew/lib"' > local.rave
 ./configure && ninja TextMate/run
 ```
 
-The `./configure` script simply checks that all dependencies can be found, and then calls `bin/rave` to bootstrap a `build.ninja` file with default config set to `release` and default target set to `TextMate`.
+`local.rave` is needed because `./configure` only looks in `/usr/local` when it writes that file itself. The `./configure` script checks that all dependencies can be found, and then calls `bin/rave` to bootstrap a `build.ninja` file with default config set to `release` and default target set to `TextMate`.
+
+The first build also builds the Ruby that is embedded in TextMate for bundle commands, with OpenSSL and libyaml (see `bin/build_ruby`). It downloads their source, so it needs network access and takes a minute or two longer.
 
 ## Building from within TextMate
 
 You should install the [Ninja][NinjaBundle] bundle which can be installed via _Preferences_ → _Bundles_.
 
-After this you can press ⌘B to build from within TextMate. In case you haven't already you also need to set up the `PATH` variable either in _Preferences_ → _Variables_ or `~/.tm_properties` so it can find `ninja` and related tools; an example could be `$PATH:/usr/local/bin`.
+After this you can press ⌘B to build from within TextMate. In case you haven't already you also need to set up the `PATH` variable either in _Preferences_ → _Variables_ or `~/.tm_properties` so it can find `ninja` and related tools; an example could be `$PATH:/opt/homebrew/bin`.
 
 The default target (set in `.tm_properties`) is `TextMate/run`. This will relaunch TextMate but when called from within TextMate, a dialog will appear before the current instance is killed. As there is full session restore, it is safe to relaunch even with unsaved changes.
 
@@ -70,13 +84,22 @@ ninja TextMate      # Build and sign TextMate
 ninja TextMate/run  # Build, sign, and (re)launch TextMate
 ```
 
-To clean everything run:
+To run the tests and checks:
+
+```sh
+ninja test                # Build and run every test suite
+ninja buffer/test         # Run one framework’s tests, here buffer’s
+ninja TextMate/check_arch # Check that every executable is arm64 (no Intel code)
+ninja TextMate/check_ruby # Check that the embedded Ruby is self-contained and signed
+```
+
+The build output goes to `~/build/textmate`, not the repository. To clean everything run:
 
 ```sh
 ninja -t clean
 ```
 
-Or simply delete `~/build/TextMate`.
+Or simply delete `~/build/textmate`.
 
 # Legal
 
@@ -84,14 +107,13 @@ The source for TextMate is released under the GNU General Public License as publ
 
 TextMate is a trademark of Allan Odgaard.
 
-[boost]:         http://www.boost.org/
+[boost]:         https://www.boost.org/
 [ninja]:         https://ninja-build.org/
-[multimarkdown]: http://fletcherpenney.net/multimarkdown/
-[ragel]:         http://www.complang.org/ragel/
-[capnp]:         https://github.com/capnproto/capnproto.git
-[MacPorts]:      http://www.macports.org/
-[Homebrew]:      http://brew.sh/
+[multimarkdown]: https://fletcher.github.io/MultiMarkdown-6/
+[ragel]:         https://www.colm.net/open-source/ragel/
+[capnp]:         https://capnproto.org/
+[Homebrew]:      https://brew.sh/
+[Xcode]:         https://developer.apple.com/xcode/
+[Ruby]:          https://www.ruby-lang.org/
 [NinjaBundle]:   https://github.com/textmate/ninja.tmbundle
-[sparsehash]:    https://code.google.com/p/sparsehash/
-[#textmate]:     irc://irc.freenode.net/#textmate
-[freenode.net]:  http://freenode.net/
+[sparsehash]:    https://github.com/sparsehash/sparsehash
