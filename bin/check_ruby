@@ -1,0 +1,175 @@
+#!/bin/bash
+# Check the Ruby embedded in a built TextMate.app (see bin/build_ruby):
+#
+#  - TM_BUNDLED_RUBY (Default.tmProperties) points at it.
+#  - Its Mach-O files only link against system libraries (no Homebrew), and
+#    are signed with the hardened runtime, as notarization requires.
+#  - It runs from wherever the app is, loads its extensions, and neither
+#    the user’s Ruby environment nor ~/.gem leak into it when started via
+#    Bundle Support’s tmruby.
+#
+# Usage: check_ruby path/to/TextMate.app
+#
+# ‘ninja TextMate/check_ruby’ runs this, as does ‘ninja test’.
+
+set -uo pipefail
+
+if [ $# -ne 1 ]; then
+	echo >&2 "usage: check_ruby path/to/TextMate.app"
+	exit 2
+fi
+
+app=$1
+relative=Contents/SharedSupport/Ruby
+tree="$app/$relative"
+tmruby="$app/Contents/SharedSupport/Bundles/Bundle Support.tmbundle/Support/shared/bin/tmruby"
+errors=0
+
+error () {
+	errors=$((errors + 1))
+	echo >&2 "check_ruby: $*"
+}
+
+if [ ! -x "$tree/bin/ruby" ]; then
+	error "no Ruby at ‘$tree/bin/ruby’"
+	exit 1
+fi
+
+# ====================
+# = TM_BUNDLED_RUBY =
+# ====================
+
+if ! grep -qE "^TM_BUNDLED_RUBY += +\"\\\$\{TM_APP_PATH\}/$relative/bin/ruby\"" "$app/Contents/Resources/Default.tmProperties"; then
+	error "Default.tmProperties does not set TM_BUNDLED_RUBY to \${TM_APP_PATH}/$relative/bin/ruby"
+fi
+
+# ================
+# = Mach-O files =
+# ================
+
+count=0
+while IFS= read -r -d '' file; do
+	case "$(/usr/bin/file -b "$file")" in
+		Mach-O*) ;;
+		*) continue ;;
+	esac
+	count=$((count + 1))
+
+	# The first line of ‘otool -L’ is the file itself.
+	foreign=$(otool -L "$file" | tail -n +2 | awk '{ print $1 }' | grep -vE '^(/usr/lib/|/System/Library/)')
+	if [ -n "$foreign" ]; then
+		error "‘${file}’ links against non-system libraries:" $foreign
+	fi
+
+	case "$(otool -l "$file")" in
+		*LC_RPATH*) error "‘${file}’ has a runpath" ;;
+	esac
+
+	if ! codesign --verify --strict "$file" 2>/dev/null; then
+		error "‘${file}’ has no valid code signature"
+	else
+		# E.g. ‘CodeDirectory v=20500 size=337 flags=0x10000(runtime) hashes=…’
+		case "$(codesign --display --verbose "$file" 2>&1 | grep '^CodeDirectory ')" in
+			*flags=*runtime*) ;;
+			*) error "‘${file}’ is not signed with the hardened runtime" ;;
+		esac
+	fi
+done < <(find "$tree" -type f -print0)
+
+if [ $count -lt 2 ]; then
+	error "expected an executable and extensions in ‘$tree’, found $count Mach-O files"
+fi
+
+# ===========
+# = Run it =
+# ===========
+
+# The tree is copied to a path with a space in it, to prove it does not
+# depend on where it was built or installed, and started the way bundle
+# commands start it, from an environment set up for another Ruby.
+temp=$(mktemp -d -t check_ruby)
+trap 'rm -rf "$temp"' EXIT
+copy="$temp/Moved Here/Ruby"
+mkdir -p "$temp/Moved Here"
+/usr/bin/ditto "$tree" "$copy"
+
+output=$(
+	TM_BUNDLED_RUBY="$copy/bin/ruby" \
+	RUBYOPT="-rcheck_ruby_must_not_be_loaded" \
+	RUBYLIB="$temp/rubylib" \
+	GEM_HOME="$temp/gem_home" \
+	GEM_PATH="$temp/gem_path" \
+	BUNDLE_GEMFILE="$temp/Gemfile" \
+	"$tmruby" -w - "$copy" <<-'RUBY' 2>&1
+		copy     = File.realpath(ARGV[0])
+		failures  = []
+
+		# Standard library, including every extension that links a third party library.
+		%w[
+			json yaml psych openssl net/http net/https zlib fiddle
+			erb cgi/escape open3 fileutils tempfile strscan stringio digest digest/sha2 socket
+			set date time uri optparse shellwords pathname tmpdir securerandom etc io/console ripper
+			base64 bigdecimal csv logger nkf ostruct pstore rexml/document
+		].each do |lib|
+			require lib
+		rescue LoadError => e
+			failures << "require '#{lib}': #{e.message}"
+		end
+
+		inside = lambda { |path| File.expand_path(path).start_with?(copy + '/') }
+
+		failures << "prefix is #{RbConfig::CONFIG['prefix']}" unless File.realpath(RbConfig::CONFIG['prefix']) == copy
+		failures << "RbConfig.ruby is #{RbConfig.ruby}"       unless inside.(RbConfig.ruby)
+
+		outside = $LOAD_PATH.reject(&inside)
+		failures << "load path has entries outside of the tree: #{outside.inspect}" unless outside.empty?
+
+		outside = $LOADED_FEATURES.select { |path| path.start_with?('/') }.reject(&inside)
+		failures << "loaded files outside of the tree: #{outside.inspect}" unless outside.empty?
+
+		# Gems: the bundled ones in the tree plus TextMate’s own directory, which is also where installs go.
+		user_dir = File.join(Dir.home, 'Library/Application Support/TextMate/Ruby', RbConfig::CONFIG['ruby_version'])
+		failures << "Gem.path is #{Gem.path.inspect}"         unless Gem.path == [ user_dir, Gem.default_dir ] && inside.(Gem.default_dir)
+		failures << "Gem.user_dir is #{Gem.user_dir}"         unless Gem.user_dir == user_dir
+		failures << "gems would be installed into the tree"   unless Gem.default_user_install
+		failures << "environment was not cleaned: #{ENV.keys.grep(/\A(RUBYOPT|RUBYLIB|GEM_|BUNDLE_)/).inspect}" if ENV.keys.grep(/\A(RUBYOPT|RUBYLIB|GEM_|BUNDLE_)/).any?
+
+		# The extensions work, not just load.
+		failures << 'JSON'   unless JSON.parse(JSON.generate('a' => [ 1, 2 ])) == { 'a' => [ 1, 2 ] }
+		failures << 'YAML'   unless YAML.load(YAML.dump('a' => [ 1, 2 ])) == { 'a' => [ 1, 2 ] }
+		failures << 'Zlib'   unless Zlib.inflate(Zlib.deflate('TextMate')) == 'TextMate'
+		failures << 'Fiddle' unless Fiddle::Function.new(Fiddle.dlopen(nil)['getpid'], [], Fiddle::TYPE_INT).call == Process.pid
+		failures << 'OpenSSL digest' unless OpenSSL::Digest::SHA256.hexdigest('') == Digest::SHA256.hexdigest('')
+		failures << 'transcoding'    unless 'æ'.encode('ISO-8859-1').bytes == [ 0xE6 ] && 'ｱ'.encode('Shift_JIS').bytesize == 1
+
+		# HTTPS needs root certificates: they must come from macOS, not from the build machine.
+		cert_file = OpenSSL::X509::DEFAULT_CERT_FILE
+		failures << "OpenSSL certificate file is #{cert_file}" unless cert_file.start_with?('/private/etc/ssl/', '/etc/ssl/') && File.exist?(cert_file)
+		failures << "OpenSSL is #{OpenSSL::OPENSSL_LIBRARY_VERSION}" unless OpenSSL::OPENSSL_LIBRARY_VERSION.start_with?('OpenSSL 3.')
+
+		if failures.empty?
+			puts "OK #{RUBY_DESCRIPTION}, #{OpenSSL::OPENSSL_LIBRARY_VERSION}, libyaml #{Psych::LIBYAML_VERSION}"
+		else
+			puts failures
+		end
+	RUBY
+)
+
+case "$output" in
+	"OK "*) summary=${output#OK } ;;
+	*)      error "the embedded Ruby failed when run from ‘${copy}’ via tmruby:"
+	        printf >&2 '%s\n' "$output" ;;
+esac
+
+# In place, to cover the signature the files have inside the app.
+if ! output=$(TM_BUNDLED_RUBY="$tree/bin/ruby" "$tmruby" -w -e 'require "openssl"; require "json"; require "yaml"' 2>&1) || [ -n "$output" ]; then
+	error "the embedded Ruby failed when run in place:"
+	printf >&2 '%s\n' "$output"
+fi
+
+if [ $errors -ne 0 ]; then
+	echo >&2 "check_ruby: $errors errors"
+	exit 1
+fi
+
+echo >&2 "check_ruby: ${summary}; $count Mach-O files checked"

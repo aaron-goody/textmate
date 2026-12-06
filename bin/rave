@@ -299,7 +299,7 @@ class Parser
               target[command] ||= {}
               target[command][args.last] ||= []
               target[command][args.last] += args[0...-1]
-            when :define
+            when :define, :define_test
               target[command] ||= []
               target[command] << args
             when :embed
@@ -1357,13 +1357,19 @@ module Target
     target[:build][:notarize]
   end
 
+  # ‘define «name» «command»’ makes ‘ninja «target»/«name»’ run the command.
+  # ‘define_test’ is the same, and ‘ninja test’ runs it as well: use it for
+  # checks of the finished product (reference ‘${application}’).
   def defines(archs, targets)
     target = archs.values.first
 
     unless target[:build][:defines]
       defines, rules = true, []
 
-      if defines = target[:define]
+      defines = [ *target[:define], *target[:define_test] ]
+      defines = nil if defines.empty?
+
+      if defines
         variables = target[:variables].merge(
           'executable'  => lipo(archs, targets),
           'application' => application(archs, targets),
@@ -1406,6 +1412,8 @@ module Target
             out:  target[:identifier] + '/' + name,
           }
         end
+
+        target[:build][:test_defines] = (target[:define_test] || []).map { |name, _| variables[name] }
       end
 
       target[:build][:rules]   += rules
@@ -1709,6 +1717,7 @@ if __FILE__ == $PROGRAM_NAME
   targets.each do |_, archs|
     target = archs.values.first
     test_results[target[:variables]['config']] += Target.tests(archs, targets)
+    test_results[target[:variables]['config']] += target[:build][:test_defines] || []
   end
 
   rules = targets.flat_map do |_, archs|
