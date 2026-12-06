@@ -713,6 +713,26 @@ class CompileAppIcon < Compiler
   end
 end
 
+# A .docicons list (see Applications/TextMate/DocumentIcons): one document
+# icon «name».icns per line, generated from the app icon by the Swift script
+# next to the list.
+class GenerateDocumentIcons < Compiler
+  transforms '.docicons' => '.icns'
+
+  def transform(file, config, builddir)
+    dir       = File.join(builddir, "_#{self.class}", File.dirname(file))
+    names     = File.readlines(file, chomp: true).reject { |line| line.empty? || line.start_with?('#') }.map { |line| line.split("\t", 2).first }
+    generator = File.join(File.dirname(file), 'generate_document_icons.swift')
+    app_icon  = File.join(File.dirname(file), '..', 'AppIcon', 'AppIcon.icon')
+    super.merge(
+      out:          names.map { |name| File.join(dir, "#{name}.icns") },
+      command:      "xcrun swift #{generator.shellescape} $in #{app_icon.shellescape} #{dir.shellescape}",
+      description:  'Document icons ‘${in}’…',
+      dependencies: [ generator, *Dir.glob("#{app_icon}/**/*").select { |path| File.file?(path) } ],
+    )
+  end
+end
+
 class ConvertToUTF16 < Compiler
   transforms '.strings' => '.strings'
 

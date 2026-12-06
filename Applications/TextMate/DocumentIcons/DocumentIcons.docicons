@@ -1,0 +1,92 @@
+# Document icons generated into the app’s Resources, one «name».icns per line:
+#
+#     «name»	«label»
+#
+# «name» is what Info.plist’s CFBundleTypeIconFile / UTTypeIconFile refer to;
+# «label» is printed under the flower (empty for none). Fields are separated
+# by a tab. See generate_document_icons.swift.
+
+ADA	ADA
+ASM	ASM
+ASP	ASP
+ASPNET	ASP.NET
+ActionScript	AS
+AppleScript	SCPT
+BibTeX	BIBTEX
+Blank	
+C	C
+C#	C#
+C++	C++
+CFDG	CFDG
+CGI	CGI
+CSS	CSS
+CoffeeScript	COFFEE
+Config	CONFIG
+D	D
+DTD	DTD
+Diff	DIFF
+Dylan	DYLAN
+Erlang	ERLANG
+F-Script	F-SCRIPT
+Fortran	FORTRAN
+GTD	GTD
+H	H
+H++	H++
+HTML	HTML
+Haskell	HASKELL
+INI	INI
+Inc	INC
+Io	IO
+JSON	JSON
+JSP	JSP
+Java	JAVA
+JavaScript	JS
+Lisp	LISP
+Logo	LOGO
+Lua	LUA
+Markdown	MARK↓
+Modula	MODULA
+OCaml	OCAML
+Obj-C	OBJ-C
+Obj-C++	OBJ-C++
+PHP	PHP
+Pascal	PASCAL
+Patch	PATCH
+Perl	PERL
+Plist	PLIST
+PostScript	PS
+Python	PYTHON
+R	R
+RHTML	RHTML
+Ragel	RAGEL
+Ruby	RUBY
+SML	SML
+SQL	SQL
+SVG	SVG
+SWIG	SWIG
+Scheme	SCHEME
+Shell	SHELL
+Slate	SLATE
+Strings	STRINGS
+Tcl	TCL
+TeX	TEX
+Text	TEXT
+TextMate Bundle	BUNDLE
+TextMate Bundle Item	ITEM
+TextMate Command	CMD
+TextMate Grammar	LANG
+TextMate Macro	MACRO
+TextMate PlugIn	PLUGIN
+TextMate Settings	PREFS
+TextMate Snippet	SNIP
+TextMate Theme	THEME
+Textile	TEXTILE
+Visual Basic source	VB
+VisualBasic	VB
+Wiki	WIKI
+XHTML	XHTML
+XML	XML
+XSL	XSL
+YAML	YAML
+iCal	ICAL
+reST	REST
