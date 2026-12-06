@@ -58,10 +58,13 @@ class TestJSONBundle < Minitest::Test
       mate = File.join(dir, 'mate')
       File.write(mate, "#!/bin/sh\necho \"$@\" >> '#{log}'\n")
       File.chmod(0755, mate)
-      out, err, status = run_command('Validate Syntax.tmCommand', stdin: %{{\n"a": 1,\n}}, env: { 'TM_MATE' => mate, 'TM_FILEPATH' => File.join(dir, 'doc.json') })
+      json = %{{\n"a": 1,\n}}
+      # Where the error is reported depends on the Python version (3.13+ points at the trailing comma).
+      line, column = IO.popen([ 'python3', '-c', "import json, sys\ntry: json.loads(sys.stdin.read())\nexcept json.JSONDecodeError as e: print(e.lineno, e.colno)" ], 'r+') { |io| io.write(json); io.close_write; io.read }.split.map(&:to_i)
+      out, err, status = run_command('Validate Syntax.tmCommand', stdin: json, env: { 'TM_MATE' => mate, 'TM_FILEPATH' => File.join(dir, 'doc.json') })
       assert status.success?, err
-      assert_match(/line 3/, out)
-      assert_equal "-l 3:1 #{File.join(dir, 'doc.json')}\n", File.read(log)
+      assert_match(/line #{line} column #{column}/, out)
+      assert_equal "-l #{line}:1 #{File.join(dir, 'doc.json')}\n", File.read(log) # the command jumps to the line only
     end
   end
 end
