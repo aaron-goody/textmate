@@ -10,7 +10,7 @@ require "shellwords"
 
 link = STDIN.read
 if link =~ /RFC\s*(\d+)/i
-  url = "http://tools.ietf.org/html/rfc#$1"
+  url = "https://www.rfc-editor.org/rfc/rfc#$1.html"
   %x{ /usr/bin/open #{url.shellescape} }
 else
   abort "Not an RFC link: ‘#{link}’"
