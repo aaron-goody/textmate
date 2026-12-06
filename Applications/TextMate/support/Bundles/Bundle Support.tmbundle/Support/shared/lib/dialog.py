@@ -1,4 +1,3 @@
-from types import NoneType
 import sys
 import os
 import subprocess
@@ -12,17 +11,8 @@ from tm_helpers import to_plist, from_plist
 dialog = os.environ["DIALOG"]
 nib_path = os.environ['TM_SUPPORT_PATH'] + '/nibs'
 
-try:
-    all
-except:
-    def all(items):
-        for item in items:
-            if not item:
-                return False
-        return True
-
 def item(val):
-    if isinstance(val, basestring):
+    if isinstance(val, str):
         return {"title": val}
     if isinstance(val, tuple):
         return {"title": val[0]}
@@ -48,12 +38,11 @@ def menu(options):
     if not options:
         return None
     menu = dict(menuItems=[item(thing) for thing in options])
-    if all_are_instance(options, (tuple, NoneType)):
+    if all_are_instance(options, (tuple, type(None))):
         hashed_options = True
     plist = to_plist(menu)
     proc = subprocess.Popen([dialog, '-u'], stdout=subprocess.PIPE, stdin=subprocess.PIPE)
-    proc.stdin.write(plist)
-    output, _ = proc.communicate()
+    output, _ = proc.communicate(plist.encode('utf-8'))
     result = from_plist(output)
     if not 'selectedIndex' in result:
         return None
@@ -75,20 +64,19 @@ def get_string(**options):
     """
     
     # Set defaults and get options:
-    if not options.has_key('title'):
+    if 'title' not in options:
         options['title']='Enter String'
-    if not options.has_key('prompt'):
+    if 'prompt' not in options:
         options['prompt']='String:'
-    if not options.has_key('string'):
+    if 'string' not in options:
         options['string']=''
     plist = to_plist(options)
     
     # Run dialog, piping our plist in, and reading the output:
     nib = nib_path + '/RequestString'
-    proc = subprocess.Popen([dialog, '-cm', nib], 
+    proc = subprocess.Popen([dialog, '-cm', nib],
         stdout=subprocess.PIPE, stdin=subprocess.PIPE)
-    proc.stdin.write(plist)
-    output, _ = proc.communicate()
+    output, _ = proc.communicate(plist.encode('utf-8'))
     
     # Extract exit value:
     result = from_plist(output)
