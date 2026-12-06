@@ -23,7 +23,10 @@ void test_attributes ()
 	OAK_ASSERT_EQ(path::get_attr(file, "buz"), "jazz");
 	OAK_ASSERT_EQ(path::get_attr(file, "new"), "value");
 
-	OAK_ASSERT_EQ(path::attributes(file).size(), 2);
+	// macOS may add system attributes like com.apple.provenance to new files
+	auto attrs = path::attributes(file);
+	std::erase_if(attrs, [](auto const& pair){ return pair.first.find("com.apple.") == 0; });
+	OAK_ASSERT_EQ(attrs.size(), 2);
 
 	OAK_ASSERT_EQ(path::content(file), "«some content»");
 }

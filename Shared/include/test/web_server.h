@@ -165,7 +165,10 @@ static void send_file_head (int sock, std::string const& path)
 		}
 
 		for(auto const& pair : path::attributes(path))
-			headers += pair.first + ": " + pair.second + "\r\n";
+		{
+			if(pair.first.find("com.apple.") != 0) // skip system attributes with binary values (e.g. com.apple.provenance)
+				headers += pair.first + ": " + pair.second + "\r\n";
+		}
 
 		close(fd);
 		send_head(sock, 200, "OK", headers.c_str());
