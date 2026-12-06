@@ -1,0 +1,67 @@
+#!/bin/bash
+# Copy a directory tree into an application bundle and code sign every
+# Mach-O file in it, so that the bundle can be signed (and notarized)
+# afterwards: signing a bundle seals nested code, it does not sign it.
+#
+# Usage: embed_tree «source» «dest» «identity» [codesign flags…]
+#
+# «dest» is replaced. Used by the ‘embed’ rule that bin/rave generates.
+
+set -euo pipefail
+
+if [ $# -lt 3 ]; then
+	echo >&2 "usage: embed_tree «source» «dest» «identity» [codesign flags…]"
+	exit 2
+fi
+
+source=$1 dest=$2 identity=$3
+shift 3
+
+rm -rf "$dest"
+mkdir -p "$(dirname "$dest")"
+/usr/bin/ditto --norsrc --noextattr --noqtn --noacl "$source" "$dest"
+
+executables=()
+libraries=()
+while IFS= read -r -d '' file; do
+	case "$(/usr/bin/file -b "$file")" in
+		Mach-O*executable*) executables+=("$file") ;;
+		Mach-O*)            libraries+=("$file") ;;
+	esac
+done < <(find "$dest" -type f -print0)
+
+sign () {
+	xcrun codesign --sign "$identity" "$@" 2>&1 | grep -v ': replacing existing signature$' >&2 || true
+	return "${PIPESTATUS[0]}"
+}
+
+# Libraries first: an executable’s signature does not cover them, but this
+# is the order codesign wants for nested code in general.
+if [ ${#libraries[@]} -gt 0 ]; then
+	sign "$@" "${libraries[@]}"
+fi
+
+if [ ${#executables[@]} -gt 0 ]; then
+	if [ "$identity" = "-" ]; then
+		# The hardened runtime’s library validation only lets a process load
+		# libraries signed by Apple or by the team that signed the executable.
+		# Ad-hoc signatures have no team, so with those an executable could not
+		# even load the libraries it was just embedded with. A real identity
+		# (as required for notarization) needs no entitlement.
+		entitlements=$(mktemp -t embed_tree)
+		trap 'rm -f "$entitlements"' EXIT
+		cat > "$entitlements" <<-'PLIST'
+			<?xml version="1.0" encoding="UTF-8"?>
+			<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+			<plist version="1.0">
+			<dict>
+				<key>com.apple.security.cs.disable-library-validation</key>
+				<true/>
+			</dict>
+			</plist>
+		PLIST
+		sign "$@" --entitlements "$entitlements" "${executables[@]}"
+	else
+		sign "$@" "${executables[@]}"
+	fi
+fi

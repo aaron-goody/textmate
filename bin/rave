@@ -302,6 +302,9 @@ class Parser
             when :define
               target[command] ||= []
               target[command] << args
+            when :embed
+              target[command] ||= []
+              target[command] << args.map { |value| expand_variables(value, env) }
             when :require, :require_headers, :prelude, :headers, :sources, :tests, :cxx_tests, :ruby_tests, :ruby_test_deps, :frameworks
               target[command] ||= []
               target[command] += args
@@ -1065,6 +1068,69 @@ module Target
     target[:build][:bundle]
   end
 
+  # ‘embed «script» «dest» «file»’ adds a directory tree to the bundle that
+  # is not part of the repository but produced by a script, e.g. a third
+  # party project built from source (see bin/build_ruby).
+  #
+  # ‘files’ and ‘copy’ cannot do this as they enumerate what to copy when
+  # the build file is generated. Here ninja only tracks «file», a path in
+  # the tree (such as its main executable), on behalf of the entire tree:
+  #
+  #  1. «script» is run as ‘«script» «tree» «workdir»’ with
+  #     MACOSX_DEPLOYMENT_TARGET set to APP_MIN_OS and must leave the result
+  #     in «tree». It runs again only when the script itself changes. The
+  #     tree lives in ‘$builddir/_Embed’ and is shared by all configs.
+  #  2. The tree is copied to «dest» in the bundle and its Mach-O files are
+  #     signed (bin/embed_tree), before the bundle itself is signed.
+  #
+  # Returns the files that signing the bundle must wait for.
+  EMBEDDED_TREES = Set.new
+
+  def embedded(target)
+    rules = []
+
+    outputs = (target[:embed] || []).map do |script, dest, file|
+      abort "*** usage: embed «script» «dest» «file» (#{target[:identifier]})" if file.nil?
+
+      tree  = File.join('$builddir', '_Embed', File.basename(script))
+      built = File.join(tree, file)
+
+      if EMBEDDED_TREES.add?(tree)
+        min_os = target[:variables]['APP_MIN_OS']
+        rules << {
+          name:        'BuildTree',
+          in:          script,
+          out:         built,
+          env:         min_os ? "MACOSX_DEPLOYMENT_TARGET=#{min_os.shellescape} " : nil,
+          tree:        tree,
+          command:     '${env}./$in $tree $tree.work && touch $out',
+          description: 'Run ‘${in}’ to build ‘${tree}’…',
+        }
+      end
+
+      # Nested code is signed like the bundle but without its entitlements, those are for the bundle’s own executable.
+      flags = (target[:variables]['CS_FLAGS'] || '').gsub(/--entitlements(=|\s+)('[^']*'|"[^"]*"|\S+)/, '').squeeze(' ').strip
+
+      dest = File.join(target[:builddir], target[:dir], target[:prefix], dest)
+      rules << {
+        name:         'EmbedTree',
+        in:           built,
+        out:          File.join(dest, file),
+        tree:         tree,
+        dest:         dest,
+        identity:     target[:variables]['CS_IDENTITY'] || '-',
+        flags:        flags,
+        command:      "#{__dir__}/embed_tree $tree $dest \"$identity\" $flags && touch $out",
+        description:  'Embed and sign ‘${dest}’…',
+        dependencies: [ "#{__dir__}/embed_tree" ],
+      }
+      rules.last[:out]
+    end
+
+    target[:build][:rules] += rules
+    outputs
+  end
+
   def application(archs, targets)
     target = archs.values.first
 
@@ -1117,6 +1183,8 @@ module Target
               dependencies << rules.last[:out]
             end
           end
+
+          dependencies += embedded(target)
         end
 
         rules << {
