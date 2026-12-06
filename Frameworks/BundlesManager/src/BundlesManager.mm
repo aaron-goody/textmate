@@ -292,6 +292,9 @@ static NSString* SafeBasename (NSString* name)
 
 - (void)uninstallBundle:(Bundle*)bundle
 {
+	if(bundle.isBuiltIn)
+		return;
+
 	bundle.installed = NO;
 	if(!bundle.path || ![NSFileManager.defaultManager removeItemAtPath:bundle.path error:nil])
 		return;
@@ -687,6 +690,31 @@ namespace
 		{
 			bundle.installed = NO;
 			NSLog(@"Missing: ‘%@’ not on disk.", bundle.name);
+		}
+
+		// =============================
+		// = Bundles Shipped in TextMate =
+		// =============================
+
+		NSString* builtInDir = [NSBundle.mainBundle.sharedSupportPath stringByAppendingPathComponent:@"Bundles"];
+		for(auto const& entry : path::entries(to_s(builtInDir), "*.tm[Bb]undle"))
+		{
+			NSString* bundlePath = [builtInDir stringByAppendingPathComponent:to_ns(entry->d_name)];
+			if(NSDictionary* info = [NSDictionary dictionaryWithContentsOfFile:[bundlePath stringByAppendingPathComponent:@"info.plist"]])
+			{
+				NSUUID* identifier = [[NSUUID alloc] initWithUUIDString:info[@"uuid"]];
+				if(!identifier)
+					continue;
+
+				Bundle* bundle = res[identifier] ?: [[Bundle alloc] initWithIdentifier:identifier];
+				bundle.builtIn      = YES;
+				bundle.category     = bundle.category     ?: @"Built-in";
+				bundle.name         = bundle.name         ?: info[@"name"];
+				bundle.contactName  = bundle.contactName  ?: info[@"contactName"];
+				bundle.contactEmail = bundle.contactEmail ?: to_ns(decode::rot13(to_s(info[@"contactEmailRot13"])));
+				bundle.summary      = bundle.summary      ?: info[@"description"];
+				res[bundle.identifier] = bundle;
+			}
 		}
 
 		return [[res allValues] sortedArrayUsingDescriptors:@[ [NSSortDescriptor sortDescriptorWithKey:@"name" ascending:YES selector:@selector(localizedCompare:)] ]];

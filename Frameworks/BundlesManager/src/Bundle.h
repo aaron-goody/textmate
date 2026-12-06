@@ -25,6 +25,10 @@
 @property (nonatomic)                        NSDate*   lastUpdated;
 @property (nonatomic, getter = isDependency) BOOL      dependency; // Another bundle depends on us
 
+// Shipped inside TextMate.app (SharedSupport/Bundles): always installed, never
+// downloaded, updated, or uninstalled. ‘path’ still refers to a downloaded copy, if any.
+@property (nonatomic, getter = isBuiltIn)    BOOL      builtIn;
+
 // Generated
 @property (nonatomic, readonly)                        BOOL hasUpdate;
 @property (nonatomic, getter = isCompatible, readonly) BOOL compatible; // Works with current version of TextMate

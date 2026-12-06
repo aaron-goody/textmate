@@ -12,7 +12,12 @@
 
 + (NSSet*)keyPathsForValuesAffectingHasUpdate
 {
-	return [NSSet setWithObjects:@"downloadLastUpdated", @"lastUpdated", nil];
+	return [NSSet setWithObjects:@"downloadLastUpdated", @"lastUpdated", @"builtIn", nil];
+}
+
++ (NSSet*)keyPathsForValuesAffectingInstalled
+{
+	return [NSSet setWithObjects:@"builtIn", nil];
 }
 
 + (NSSet*)keyPathsForValuesAffectingCompatible
@@ -43,9 +48,14 @@
 	return to_ns(str);
 }
 
+- (BOOL)isInstalled
+{
+	return _installed || _builtIn;
+}
+
 - (BOOL)hasUpdate
 {
-	return _downloadLastUpdated && _lastUpdated && [_downloadLastUpdated laterDate:_lastUpdated] != _lastUpdated;
+	return !_builtIn && _downloadLastUpdated && _lastUpdated && [_downloadLastUpdated laterDate:_lastUpdated] != _lastUpdated;
 }
 
 - (BOOL)isCompatible

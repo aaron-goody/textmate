@@ -399,7 +399,7 @@ static NSUserInterfaceItemIdentifier const kTableColumnIdentifierDescription = @
 	else if([aTableColumn.identifier isEqualToString:kTableColumnIdentifierInstalled])
 	{
 		Bundle* bundle = _arrayController.arrangedObjects[rowIndex];
-		[aCell setEnabled:!bundle.isMandatory || !bundle.isInstalled];
+		[aCell setEnabled:!bundle.isBuiltIn && (!bundle.isMandatory || !bundle.isInstalled)];
 	}
 }
 
