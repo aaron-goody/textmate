@@ -5,23 +5,15 @@
 	<key>beforeRunningCommand</key>
 	<string>nop</string>
 	<key>command</key>
-	<string>#!/usr/bin/env python
-
-import os
-import sys
-import re
-
-line = os.environ['TM_CURRENT_LINE']
-m = re.match(r'(#{1,5}(?!#))\s*(.+?)\s*(#*)$', line)
-
-if m:
-    hashes = m.group(1) + '#'
-    heading = m.group(2).strip()
-    sys.stdout.write('%s %s' % (hashes, heading))
-    if m.group(3) != '':
-        sys.stdout.write(' %s' % hashes)
-else:
-    sys.stdout.write(line)</string>
+	<string>#!/usr/bin/env tmruby
+line = ENV['TM_CURRENT_LINE'].to_s.dup.force_encoding('UTF-8').scrub
+if line =~ /\A(\#{1,5}(?!#))\s*(.+?)\s*(#*)\z/
+  hashes = $1 + '#'
+  print "#{hashes} #{$2.strip}"
+  print " #{hashes}" unless $3.empty?
+else
+  print line
+end</string>
 	<key>fallbackInput</key>
 	<string>line</string>
 	<key>input</key>
