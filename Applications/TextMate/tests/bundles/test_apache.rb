@@ -104,4 +104,15 @@ class TestApacheBundle < Minitest::Test
       assert_equal "[:graceful, :password, :restart, :start, :stop]\n", out
     end
   end
+
+  # The log path goes into a shell command line in Terminal.
+  def test_tail_log_script
+    path = File.join(BUNDLE, 'Support', 'lib', 'tail_log.applescript')
+    assert_includes File.read(path), '"tail -f " & quoted form of LogPath'
+    skip 'osacompile not found' unless File.executable?('/usr/bin/osacompile')
+    Dir.mktmpdir do |tmp|
+      out, status = Open3.capture2e('/usr/bin/osacompile', '-o', File.join(tmp, 'tail_log.scpt'), path)
+      assert status.success?, out
+    end
+  end
 end

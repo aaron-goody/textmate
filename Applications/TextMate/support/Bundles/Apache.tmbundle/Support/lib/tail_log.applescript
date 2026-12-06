@@ -9,7 +9,7 @@ on run argv
 	tell application "Terminal"
 		activate
 		with timeout of 1800 seconds
-			do script with command "tail -f " & LogPath
+			do script with command "tail -f " & quoted form of LogPath
 			tell window 1
 				set title displays shell path to false
 				set title displays window size to false
