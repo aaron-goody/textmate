@@ -28,6 +28,7 @@ target "${dirname}" {
 	files about/*            "Resources/About"
 	files Info.plist         "."
 	copy  support/*          "SharedSupport"
+	files @find_app          "SharedSupport/Bundles/Bundle Support.tmbundle/Support/shared/bin"
 	copy  @Dialog @Dialog2   "PlugIns"
 	copy  @TextMateQL        "Library/QuickLook"
 

@@ -1,0 +1,8 @@
+# find_app helper used by Bundle Support (Support/shared/bin/find_app).
+# Built from the bundle’s own source so we ship an arm64 binary we compiled
+# and signed, instead of the prebuilt universal one from upstream.
+target "${dirname}" {
+	sources    "../TextMate/support/Bundles/Bundle Support.tmbundle/src/find_app.cc"
+	executable "${target}"
+	frameworks ApplicationServices
+}
