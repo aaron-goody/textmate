@@ -181,4 +181,20 @@ class TestTextBundle < Minitest::Test
     assert_command "a\nb\n", 'Remove Duplicates in Document / Selection', "a\nb\na\n"
     assert_command "a\nb\n", 'Remove Trailing Spaces in Document / Selection', "a \t\nb\n"
   end
+
+  # The openssl enc format has no MAC: some wrong passwords pass the padding
+  # check and yield garbage. Find such a password for a legacy (MD5) file and
+  # make sure it is still rejected instead of returning the garbage.
+  def test_wrong_password_with_valid_padding_is_rejected
+    require "#{BundleSupportTest::SUPPORT}/lib/password_crypt.rb"
+    data = PasswordCryptTest::LEGACY_MD5_BINARY
+    salt, body = data.byteslice(8, 8), data.byteslice(16..)
+    wrong = (1..20_000).lazy.map { |i| "wrong #{i}" }.find do |password|
+      cipher = OpenSSL::Cipher.new('aes-128-cbc').decrypt
+      cipher.pkcs5_keyivgen(password, salt, 1, 'MD5')
+      (cipher.update(body) + cipher.final rescue nil)
+    end
+    refute_nil wrong, 'no password with valid padding found'
+    assert_raises(PasswordCrypt::WrongPassword) { PasswordCrypt.decrypt(data, wrong) }
+  end
 end

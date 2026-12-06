@@ -47,9 +47,10 @@ module PasswordCrypt
   end
 
   # Returns the plain data (binary string) or raises Error. The format has no
-  # MAC, so a wrong password is only detected by bad padding: rarely (about 1
-  # in 256) it yields garbage instead. Of the key derivations that succeed,
-  # the first giving valid UTF-8 wins, as the commands encrypt text.
+  # MAC, so bad padding catches a wrong password only about 255 times in 256
+  # per key derivation tried. The commands encrypt text, so the result must
+  # also be valid UTF-8, which garbage from a wrong password practically never
+  # is. (Data that is not UTF-8 can still be decrypted with `openssl enc -d`.)
   def decrypt (data, password)
     data = data.b
     unless data.start_with?(MAGIC) && data.bytesize >= 32 && (data.bytesize % 16).zero?
@@ -61,7 +62,6 @@ module PasswordCrypt
     derivations += LEGACY.map { |_, md| ->(c) { c.pkcs5_keyivgen(password, salt, 1, md) } }
     ciphers = [ CIPHER ] + LEGACY.map(&:first)
 
-    fallback = nil
     derivations.zip(ciphers) do |derive, name|
       cipher = OpenSSL::Cipher.new(name).decrypt
       derive.call(cipher)
@@ -71,9 +71,8 @@ module PasswordCrypt
         next
       end
       return plain if plain.dup.force_encoding('UTF-8').valid_encoding?
-      fallback ||= plain
     end
-    fallback or raise WrongPassword, 'Wrong password, or the data is damaged.'
+    raise WrongPassword, 'Wrong password, or the data is damaged.'
   end
 
   # Base64 with 64 character lines, like `openssl enc -a`.
