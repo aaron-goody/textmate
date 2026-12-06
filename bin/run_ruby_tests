@@ -1,0 +1,15 @@
+#!/usr/bin/env ruby -w
+# Run minitest files given as arguments, each in its own Ruby process: the
+# code under test (e.g. Bundle Support) monkey-patches core classes, so
+# files must not see each other’s side effects.
+# Used by the RunRubyTest rule that bin/rave generates for ‘ruby_tests’.
+require 'rbconfig'
+
+failed = ARGV.reject do |file|
+  system(RbConfig.ruby, '-w', '-e', 'require "minitest/autorun"; require File.expand_path(ARGV.shift)', file)
+end
+
+unless failed.empty?
+  STDERR.puts "#{failed.size} of #{ARGV.size} test files failed:", *failed.map { |file| "  #{file}" }
+  exit 1
+end

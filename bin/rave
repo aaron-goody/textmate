@@ -133,7 +133,7 @@ class Parser
       command, args = line
 
       inputs = nil
-      if [ :prelude, :sources, :headers, :tests, :cxx_tests ].include?(command)
+      if [ :prelude, :sources, :headers, :tests, :cxx_tests, :ruby_tests, :ruby_test_deps ].include?(command)
         inputs, args = args, []
       elsif [ :files, :copy ].include?(command)
         args, inputs = args.partition { |e| e.start_with?('@') }
@@ -302,7 +302,7 @@ class Parser
             when :define
               target[command] ||= []
               target[command] << args
-            when :require, :require_headers, :prelude, :headers, :sources, :tests, :cxx_tests, :frameworks
+            when :require, :require_headers, :prelude, :headers, :sources, :tests, :cxx_tests, :ruby_tests, :ruby_test_deps, :frameworks
               target[command] ||= []
               target[command] += args
             when :libraries
@@ -1442,6 +1442,39 @@ module Target
         }
 
         results << "#{executable}.passed"
+      end
+
+      # ‘ruby_tests’ are minitest files run with the Ruby from PATH (pinned by .tool-versions).
+      # ‘ruby_test_deps’ lists the code under test, so changing it reruns the suite.
+      if sources = target[:ruby_tests] and !sources.empty?
+        stamp = File.join(target[:builddir], '_Test', target[:name], 'ruby_test.passed')
+
+        rules << {
+          name:         'RunRubyTest',
+          in:           sources,
+          out:          stamp,
+          command:      "ruby -w #{__dir__}/run_ruby_tests $in && touch $out",
+          description:  "Run Ruby tests for ‘#{target[:name]}’…",
+          dependencies: [ "#{__dir__}/run_ruby_tests", *Array(target[:ruby_test_deps]) ],
+          pool:         'console',
+        }
+
+        rules << {
+          name:        'RunRubyTestAlways',
+          in:          sources,
+          out:         "#{stamp}.always-run",
+          command:     "ruby -w #{__dir__}/run_ruby_tests $in",
+          description: "Run Ruby tests for ‘#{target[:name]}’…",
+          pool:        'console',
+        }
+
+        rules << {
+          name: 'phony',
+          in:   "#{stamp}.always-run",
+          out:  "#{target[:identifier]}/ruby_test",
+        }
+
+        results << stamp
       end
 
       target[:build][:rules] += rules
