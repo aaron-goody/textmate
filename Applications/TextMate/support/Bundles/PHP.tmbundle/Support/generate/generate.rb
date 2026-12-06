@@ -1,4 +1,4 @@
-#!/usr/local/opt/ruby187/bin/ruby -wKU
+#!/usr/bin/env ruby -w
 
 # Generate grammar selectors from the PHP docs JSON file produced by generate.php
 #
@@ -7,7 +7,6 @@
 #
 # Usage: generate.rb jsonFile
 
-require 'rubygems'
 require 'json'
 require '~/Library/Application Support/TextMate/Bundles/php.tmbundle/Support/lib/Builder'
 require '~/Library/Application Support/TextMate/Bundles/bundle-support.tmbundle/Support/shared/lib/osx/plist'
@@ -58,7 +57,7 @@ def process_list(list)
     elsif ptrns.length > 1 then
       "(" + ptrns.join("|") + ")"
     else
-      ptrns
+      ptrns.join
     end
   end
 end

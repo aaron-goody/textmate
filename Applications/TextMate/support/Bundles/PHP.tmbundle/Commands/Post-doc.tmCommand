@@ -5,9 +5,9 @@
 	<key>beforeRunningCommand</key>
 	<string>nop</string>
 	<key>command</key>
-	<string>#!/usr/bin/env ruby18
+	<string>#!/usr/bin/env tmruby
 
-next_line = STDIN.read.to_a[ENV['TM_LINE_NUMBER'].to_i..-1].join("\n").strip[/.+$/]
+next_line = STDIN.read.lines[ENV['TM_LINE_NUMBER'].to_i..-1].join("\n").strip[/.+$/]
 
 puts '/**'
 

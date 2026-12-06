@@ -11,7 +11,7 @@
 # The reason for this is so that .textmate_init is sourced, which IMO is the nicest place to set PHP_INCLUDE_PAT
 # However passing the heredoc axes the document STDIN from TextMate, so here we redirect the original STDIN to
 # file descriptor 3, to be later read from the Ruby script
-ruby18 3&gt;&amp;0 &lt;&lt;-'RUBY'
+tmruby 3&gt;&amp;0 &lt;&lt;-'RUBY'
   require ENV["TM_SUPPORT_PATH"] + "/lib/ui.rb"
   require ENV["TM_SUPPORT_PATH"] + "/lib/textmate.rb"
 
@@ -46,7 +46,7 @@ ruby18 3&gt;&amp;0 &lt;&lt;-'RUBY'
 
   paths.each do |path|
     expanded_path = File.expand_path(file, path)
-    if File.exists?(expanded_path)
+    if File.exist?(expanded_path)
       TextMate.go_to :file =&gt; expanded_path
       exit
     end

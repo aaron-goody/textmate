@@ -5,7 +5,7 @@
 	<key>beforeRunningCommand</key>
 	<string>nop</string>
 	<key>command</key>
-	<string>#!/usr/bin/env ruby18 -wKU
+	<string>#!/usr/bin/env tmruby -w
 
 SUPPORT = ENV['TM_SUPPORT_PATH']
 DIALOG = SUPPORT + '/bin/tm_dialog'
@@ -60,7 +60,7 @@ def show_function_and_exit(function, line = nil)
     if line
       arg = 0
       depth = 0
-      line.reverse.each_byte do |char|
+      line.reverse.each_char do |char|
         if char == ?, and depth == 0
           arg += 1
         elsif char == ?(
