@@ -3,6 +3,7 @@ $: << ENV['TM_BUNDLE_SUPPORT'] + '/lib/' << ENV['TM_BUNDLE_SUPPORT'] + '/lib/con
 
 require 'ostruct'
 require ENV['TM_SUPPORT_PATH'] + '/lib/osx/keychain'
+require ENV['TM_SUPPORT_PATH'] + '/lib/osx/plist'
 require ENV['TM_SUPPORT_PATH'] + '/lib/ui'
 require ENV['TM_SUPPORT_PATH'] + '/lib/exit_codes'
 
@@ -20,12 +21,7 @@ class Connector
         require 'mysql'
         get_mysql
       elsif @server == 'postgresql'
-        begin
-          require "rubygems"
-          require "postgres"
-        rescue LoadError
-          require 'postgres-compat'
-        end
+        require 'postgres-compat'
         get_pgsql
       end
     rescue LoadError
@@ -72,7 +68,7 @@ class Connector
   end
 
   def get_pgsql(database = nil)
-    unless @connector
+    unless @@connector
       if defined?(PostgresPR)
         @@connector = PostgresPR::Connection.new(database || @settings.name, @settings.user, @settings.password, 'tcp://' + @settings.host + ":" + @settings.port.to_s)
       else

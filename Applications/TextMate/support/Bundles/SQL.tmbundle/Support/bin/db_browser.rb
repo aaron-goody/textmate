@@ -1,13 +1,12 @@
-#!/usr/bin/env ruby18
+#!/usr/bin/env tmruby
 # encoding: utf-8
 
 require 'optparse'
 require 'ostruct'
 require 'erb'
-require 'iconv'
+require 'json'
 require File.dirname(__FILE__) + '/db_browser_lib'
-require ENV['TM_BUNDLE_SUPPORT'] + '/lib/json'
-require 'cgi'
+require 'cgi/escape'
 require "#{ENV["TM_SUPPORT_PATH"]}/lib/web_preview" if ENV["TM_SUPPORT_PATH"]
 
 NO_TABLE = '__none__'
@@ -137,11 +136,10 @@ end
 
 def format(content, type)
   return '' unless content
-  begin
-    Iconv.iconv('utf-8', 'utf-8', content)
-  rescue Exception => e
-    content = content.unpack('C*').map { |ch| ch < 128 ? ch : ?? }.pack('C*')
-  end
+  # Drivers return bytes: show them as UTF-8, or replace non-ASCII bytes if
+  # they are not valid UTF-8.
+  content = content.to_s.dup.force_encoding('UTF-8')
+  content = content.b.gsub(/[\x80-\xFF]/n, '?').force_encoding('UTF-8') unless content.valid_encoding?
   if type == :number
     content
   else
@@ -150,7 +148,7 @@ def format(content, type)
     if content.length > 30
       content = content[/\A.{29}\w*/m] + '<span style="color: red;font-weight: bold">' + '…</span>'
     end
-    tag = '<span'
+    tag = +'<span'
     tag << ' title="' + full_content + '"' if content != full_content
     tag << '>' + content + '</span>'
   end

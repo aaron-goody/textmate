@@ -1,4 +1,4 @@
-#!/usr/bin/env ruby18
+#!/usr/bin/env tmruby
 
 require 'ostruct'
 require File.dirname(__FILE__) + '/db_browser_lib'
@@ -35,7 +35,7 @@ def complete_table(table)
 end
 
 line = ENV['TM_CURRENT_LINE']
-line = line[0..ENV['TM_LINE_INDEX'].to_i-1]
+line = line.byteslice(0, ENV['TM_LINE_INDEX'].to_i) # TM_LINE_INDEX counts bytes
 line =~ /(\w+)(?:(\.)(\w+)?)?$/
 table, table_complete, field = $1, $2, $3
 

@@ -5,7 +5,7 @@
 	<key>beforeRunningCommand</key>
 	<string>nop</string>
 	<key>command</key>
-	<string>#!/usr/bin/env ruby18 -wKU
+	<string>#!/usr/bin/env tmruby -w
 
 require ENV['TM_BUNDLE_SUPPORT'] + '/bin/db_browser_lib.rb'
 
