@@ -160,11 +160,6 @@ class TestTextBundle < Minitest::Test
     assert_equal 200, status.exitstatus
   end
 
-  def test_password_crypt_copies_identical
-    copies = %w[ Text Avian ].map { |b| File.read(File.join(BundlesTest::DIR, "#{b}.tmbundle", 'Support', 'lib', 'password_crypt.rb')) }
-    assert_equal copies[0], copies[1], 'Text and Avian ship the same password_crypt.rb'
-  end
-
   def test_aes_password_not_leaked
     password = 'Leak-Canary-7f3a'
     encrypted = nil

@@ -9,7 +9,7 @@
 # Also decrypts text from the old command (openssl enc -aes128 without -pbkdf2).
 require "#{ENV['TM_SUPPORT_PATH']}/lib/ui.rb"
 require "#{ENV['TM_SUPPORT_PATH']}/lib/exit_codes.rb"
-require "#{ENV['TM_BUNDLE_SUPPORT']}/lib/password_crypt.rb"
+require "#{ENV['TM_SUPPORT_PATH']}/lib/password_crypt.rb"
 
 pw = TextMate::UI.request_secure_string(:title =&gt; 'Decrypt AES Encrypted Text', :prompt =&gt; 'What is the password?', :button1 =&gt; 'Decrypt', :button2 =&gt; 'Cancel').to_s
 TextMate.exit_discard if pw.empty?

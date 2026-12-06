@@ -1,5 +1,5 @@
 # Shared by test_avian.rb and test_text.rb: stubs and checks for the
-# password based encrypt/decrypt commands (Support/lib/password_crypt.rb).
+# password based encrypt/decrypt commands (Bundle Support’s lib/password_crypt.rb).
 require_relative 'helper'
 
 module PasswordCryptTest

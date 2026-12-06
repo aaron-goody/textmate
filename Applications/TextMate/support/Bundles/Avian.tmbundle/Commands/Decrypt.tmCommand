@@ -8,7 +8,7 @@
 	<string>#!/usr/bin/env tmruby -w
 # Also decrypts files from the old command (openssl enc -aes128 without -pbkdf2).
 require "#{ENV['TM_SUPPORT_PATH']}/lib/ui.rb"
-require "#{ENV['TM_BUNDLE_SUPPORT']}/lib/password_crypt.rb"
+require "#{ENV['TM_SUPPORT_PATH']}/lib/password_crypt.rb"
 
 data   = STDIN.binmode.read
 prompt = 'Enter password to decrypt file:'

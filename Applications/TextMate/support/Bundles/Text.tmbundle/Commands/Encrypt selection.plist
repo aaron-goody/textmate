@@ -9,7 +9,7 @@
 # Decrypt outside TextMate with: openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -a
 require "#{ENV['TM_SUPPORT_PATH']}/lib/ui.rb"
 require "#{ENV['TM_SUPPORT_PATH']}/lib/exit_codes.rb"
-require "#{ENV['TM_BUNDLE_SUPPORT']}/lib/password_crypt.rb"
+require "#{ENV['TM_SUPPORT_PATH']}/lib/password_crypt.rb"
 
 def get_pw (prompt, button)
   TextMate::UI.request_secure_string(:title =&gt; 'Encrypt Text With AES-256', :prompt =&gt; prompt, :button1 =&gt; button, :button2 =&gt; 'Cancel').to_s
