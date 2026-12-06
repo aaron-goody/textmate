@@ -45,7 +45,7 @@ rescan_project () { true; }
 # raw output to show as such in the HTML output
 pre () {
 	echo -n '<pre style="word-wrap: break-word;">'
-	perl -pe '$| = 1; s/&/&amp;/g; s/</&lt;/g; s/>/&gt;/g; s/$\\n/<br>/'
+	"$TM_SUPPORT_PATH/bin/tmruby" -e '$stdin.binmode; $stdout.sync = true; $stdin.each_line { |l| print l.gsub("&", "&amp;").gsub("<", "&lt;").gsub(">", "&gt;").sub(/\n\z/, "<br>") }'
 	echo '</pre>'
 }
 
