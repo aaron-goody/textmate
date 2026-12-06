@@ -8,43 +8,28 @@
 	<string>1BF76350-AB8F-4FC8-9512-1129CEEE0A3E</string>
 	<key>command</key>
 	<string>#!/usr/bin/env tmruby
-require "#{ENV['TM_SUPPORT_PATH']}/lib/progress.rb"
 require "#{ENV['TM_SUPPORT_PATH']}/lib/exit_codes.rb"
 require "#{ENV['TM_SUPPORT_PATH']}/lib/ui.rb"
 require "#{ENV['TM_SUPPORT_PATH']}/lib/escape.rb"
-require 'cgi/escape'
-require 'open-uri'
+require "#{ENV['TM_BUNDLE_SUPPORT']}/lib/web_lookup.rb"
 require 'erb'
-require 'rexml/document'
 
-def select_link(links)
-  linklist = links.map { |p| p['Text'] }
-  item = TextMate::UI.request_item :title =&gt; "Multiple Definitions", :prompt =&gt; "Please select a definition", :items =&gt; linklist
-  TextMate.exit_discard if item.nil?
-  return links[linklist.index(item)]
-end # select_link
+input = STDIN.read
+begin
+  entries = WebLookup.wikipedia(input)
+rescue WebLookup::Error =&gt; e
+  TextMate.exit_show_tool_tip e.message
+end
+TextMate.exit_show_tool_tip "No Wikipedia article found for “#{input.strip}”." if entries.empty?
 
-def getWikiEntries(phrase)
-  res = []
-  response = URI.open("https://en.wikipedia.org/w/api.php?format=xml&amp;action=opensearch&amp;search=#{CGI.escape(phrase)}", "User-Agent" =&gt; "TextMate 2.0")
-  doc = REXML::Document.new(response.read)
-
-  doc.elements.each('SearchSuggestion/Section/Item') do |item|
-    hash = { }
-    %w[ Text Url Description ].each { |tag| item.elements.each(tag) { |inner| hash[tag] = inner.text } }
-    res &lt;&lt; hash
-  end
-  res.sort { |a, b| a['Text'].downcase &lt;=&gt; b['Text'].downcase }
+if entries.size &gt; 1
+  choice = TextMate::UI.menu(entries.map(&amp;:title)) or TextMate.exit_discard
+  entry = entries[choice]
+else
+  entry = entries.first
 end
 
-def getWikiDef(phrase)
-  entries = getWikiEntries(phrase)
-  TextMate.exit_show_tool_tip "No definition found" if entries.empty?
-  entry = entries.size &gt; 1 ? select_link(entries) : entries.first
-  return entry['Url'], "Wikipedia Entry: #{entry['Text']}", phrase
-end
-
-url, title, input = getWikiDef(STDIN.read)
+url, title = entry.url, "Wikipedia Entry: #{entry.title}"
 print ERB.new(ENV['TM_LINK_FORMAT']).result
 </string>
 	<key>fallbackInput</key>

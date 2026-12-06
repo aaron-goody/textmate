@@ -6,32 +6,23 @@
 	<string>nop</string>
 	<key>command</key>
 	<string>#!/usr/bin/env tmruby
-require "#{ENV['TM_SUPPORT_PATH']}/lib/progress.rb"
 require "#{ENV['TM_SUPPORT_PATH']}/lib/exit_codes.rb"
 require "#{ENV['TM_SUPPORT_PATH']}/lib/escape.rb"
-require 'open-uri'
+require "#{ENV['TM_BUNDLE_SUPPORT']}/lib/web_lookup.rb"
 require 'erb'
 
-
-def getWikiDef(input)
-  TextMate.call_with_progress(:title =&gt; "Contacting Wikipedia", :message =&gt; "Looking for definition of #{input}") do
-  	response = URI.open("https://en.wikipedia.org/wiki/Special:Search?search=#{ERB::Util.url_encode(input)}",
-  	    "User-Agent" =&gt; "Mozilla/5.0 (Windows; U; Windows NT 5.1; en-US; rv:1.8.0.1) Gecko/20060111 Firefox/1.5.0.1",
-  	    "Referer" =&gt; "http://www.ruby-lang.org/") {|f| $response = f }
-  	url = response.base_uri
-  	# borrowed from iamrice.org
-  	fp = URI.open(url)
-  	title = "Wikipedia Entry: " + fp.read.match(/&lt;title&gt;([^&lt;&gt;]*)&lt;\/title&gt;/i).to_a[1]
-  	if title.include? "Search"
-  	   TextMate.exit_show_tool_tip "No definition found"
-  	else
-  	   return title.sub(/ - Wikipedia, the free encyclopedia/, ''), url
-  	end
-  end
-end
+# Link to the best matching article without asking.
 input = STDIN.read
-title, url = getWikiDef(input)
-print ERB.new(ENV['TM_LINK_FORMAT']).result</string>
+begin
+  entry = WebLookup.wikipedia(input, limit: 1).first
+rescue WebLookup::Error =&gt; e
+  TextMate.exit_show_tool_tip e.message
+end
+TextMate.exit_show_tool_tip "No Wikipedia article found for “#{input.strip}”." if entry.nil?
+
+url, title = entry.url, "Wikipedia Entry: #{entry.title}"
+print ERB.new(ENV['TM_LINK_FORMAT']).result
+</string>
 	<key>fallbackInput</key>
 	<string>word</string>
 	<key>input</key>
