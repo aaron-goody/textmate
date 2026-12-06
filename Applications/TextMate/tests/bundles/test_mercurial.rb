@@ -474,6 +474,24 @@ class TestMercurial < Minitest::Test
     refute File.exist?(File.join(@dir, 'hg.args'))
   end
 
+  def test_undo_asks_first
+    fake('hg', "#!/bin/sh\necho \"$*\" >> \"#{@dir}/hg.log\"\ncase \"$2\" in --dry-run) echo 'repository tip rolled back to revision 2 (undo pull)';; *) echo 'rolled back';; esac\n")
+    out, err, status = run_command('Undo', extra: { 'HG_TEST_ALERT_BUTTON' => '1' }) # Cancel
+    assert status.success?, err
+    assert_empty out
+    assert_match(/^alert .*Undo the Last Transaction\? .*rolled back to revision 2 \(undo pull\)/m, dialog_log)
+    assert_equal [ 'rollback --dry-run' ], hg_calls
+
+    out, err, status = run_command('Undo')
+    assert status.success?, err
+    assert_equal "rolled back\n", out
+    assert_equal [ 'rollback --dry-run', 'rollback --dry-run', 'rollback' ], hg_calls
+
+    fake('hg', "#!/bin/sh\necho 'no rollback information available'\nexit 1\n")
+    out, = run_command('Undo')
+    assert_equal "no rollback information available\n", out
+  end
+
   def test_pull_and_push
     fake('hg', "#!/bin/sh\necho \"$*|HGPLAIN=$HGPLAIN\" >> \"#{@dir}/hg.log\"\necho \"${1}ing from /remote\"\necho 'no changes found'\n")
     { 'Pull from default repo' => 'pull', 'Push to default repo' => 'push' }.each do |name, cmd|
