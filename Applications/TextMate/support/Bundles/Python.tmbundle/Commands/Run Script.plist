@@ -14,12 +14,24 @@ require ENV["TM_SUPPORT_PATH"] + "/lib/tm/save_current_document"
 TextMate.save_if_untitled('py')
 TextMate::Executor.make_project_master_current_document
 
-ENV["PYTHONPATH"] = ENV["TM_BUNDLE_SUPPORT"] + (ENV.has_key?("PYTHONPATH") ? ":" + ENV["PYTHONPATH"] : "")
+# sitecustomize.py shows uncaught exceptions as HTML. Python would write its
+# bytecode next to it, i.e. into the (signed) app, so a copy is used.
+require "fileutils"
+require "tmpdir"
+hook_dir = File.join(Dir.tmpdir, "TextMate-Python")
+hook     = File.join(hook_dir, "sitecustomize.py")
+source   = File.binread(ENV["TM_BUNDLE_SUPPORT"] + "/sitecustomize.py")
+unless File.file?(hook) &amp;&amp; File.binread(hook) == source
+  FileUtils.mkdir_p(hook_dir)
+  File.binwrite("#{hook}.#{Process.pid}", source)
+  File.rename("#{hook}.#{Process.pid}", hook)
+end
+ENV["PYTHONPATH"] = hook_dir + (ENV.has_key?("PYTHONPATH") ? ":" + ENV["PYTHONPATH"] : "")
 
 is_test_script = ENV["TM_FILEPATH"] =~ /(?:\b|_)(?:test)(?:\b|_)/ ||
                  File.read(ENV["TM_FILEPATH"]) =~ /\bimport\b.+(?:unittest)/
 
-TextMate::Executor.run(ENV["TM_PYTHON"] || "python", "-u", ENV["TM_FILEPATH"], :create_error_pipe =&gt; true, :use_hashbang =&gt; !ENV.has_key?('TM_PYTHON')) do |str, type|
+TextMate::Executor.run(ENV["TM_PYTHON"] || "python3", "-u", ENV["TM_FILEPATH"], :create_error_pipe =&gt; true, :use_hashbang =&gt; !ENV.has_key?('TM_PYTHON')) do |str, type|
   if is_test_script and type == :err
     if str =~ /\A[\.F]*\Z/
       str.gsub!(/(\.|F)/, "&lt;span class=\"test ok\"&gt;\\1&lt;/span&gt;")

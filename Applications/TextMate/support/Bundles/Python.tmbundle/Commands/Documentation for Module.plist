@@ -18,7 +18,7 @@
 cd /tmp
 
 : ${TM_SELECTED_TEXT:=$TM_CURRENT_WORD}
-pydoc -w "$TM_SELECTED_TEXT" &gt;/dev/null
+"${TM_PYTHON:-python3}" -m pydoc -w "$TM_SELECTED_TEXT" &gt;/dev/null
 if [[ -f "$TM_SELECTED_TEXT.html" ]]; then
 	cat "$TM_SELECTED_TEXT.html"
 	rm -f "$TM_SELECTED_TEXT.html"
