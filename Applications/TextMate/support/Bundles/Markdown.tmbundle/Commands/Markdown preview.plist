@@ -29,22 +29,32 @@ TextMate::HTMLOutput.show(:title =&gt; "Markdown Preview", :sub_title =&gt; ENV[
     io &lt;&lt; "&lt;base href='file://#{URI::RFC2396_PARSER.escape ENV["TM_FILEPATH"]}'&gt;\n"
   end
 
-  # Convert to html then make one of the html tags above caret
-  # into a link that we scroll down to
-  html = TextMate::Markdown.to_html($stdin.read)
+  # Convert to html then make one of the html tags a few lines above the
+  # caret into a link that we scroll down to
+  html = TextMate::Markdown.to_html($stdin.read, :sourcepos =&gt; true)
+  line = ENV["TM_LINE_NUMBER"].to_i - 7
 
-  lines = html.split("\n")
-  n = [ENV["TM_LINE_NUMBER"].to_i, lines.length].min - 7
+  if html.include?(' data-sourcepos="')
+    # cmark-gfm: the last block element that starts at or above `line`
+    starts = html.to_enum(:scan, / data-sourcepos="(\d+):/).map { [$~.begin(0), $1.to_i] }
+    anchor = starts.select { |_, start| start &lt;= line }.last if line &gt; 0
+    html = html.gsub(/ data-sourcepos="[^"]*"/) { $~.begin(0) == anchor&amp;.first ? ' id="scroll_to_here"' : '' }
+  else
+    # $TM_MARKDOWN: guess from the line numbers of the output
+    lines = html.split("\n")
+    n = [line + 7, lines.length].min - 7
 
-  while n &gt; 0 &amp;&amp; !lines[n].match(/&lt;(h\d|p|ul|li|blockquote|pre|div|img|code|table|tr)&gt;/i)
-    n -= 1
+    while n &gt; 0 &amp;&amp; !lines[n].match(/&lt;(h\d|p|ul|li|blockquote|pre|div|img|code|table|tr)&gt;/i)
+      n -= 1
+    end
+
+    if n &gt; 0 &amp;&amp; m = lines[n].match(/^(.*)&lt;(h\d|p|ul|li|blockquote|pre|div|img|code|table|tr)&gt;(.*)$/i)
+      lines[n] = "#{m[1]}&lt;#{m[2]} id=\"scroll_to_here\" &gt;#{m[3]}"
+    end
+    html = lines.join("\n")
   end
 
-  if n &gt; 0 &amp;&amp; m = lines[n].match(/^(.*)&lt;(h\d|p|ul|li|blockquote|pre|div|img|code|table|tr)&gt;(.*)$/i)
-    lines[n] = "#{m[1]}&lt;#{m[2]} id=\"scroll_to_here\" &gt;#{m[3]}"
-  end
-
-  io &lt;&lt; lines.join("\n")
+  io &lt;&lt; html
   io &lt;&lt; "\n&lt;script&gt;window.location.hash = \"scroll_to_here\";&lt;/script&gt;" unless ENV.key?('TM_REFRESH')
 end
 </string>

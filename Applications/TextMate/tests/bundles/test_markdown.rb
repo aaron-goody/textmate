@@ -196,10 +196,12 @@ class TestMarkdown < Minitest::Test
   # = Preview =
   # ===========
 
+  # Rendered by cmark-gfm (Bundle Support’s bin/markdown_to_html), or $TM_MARKDOWN.
   def test_preview
+    BundleSupportTest.skip_unless_cmark(self)
     Dir.mktmpdir do |dir|
       path = File.join(dir, 'my notes.md')
-      doc = "# Title\n\nSome *text* ü\n\n" + (1..10).map { |i| "Paragraph #{i}\n\n" }.join + "- a\n- b\n"
+      doc = "# Title\n\nSome *text* ü\n\n" + (1..10).map { |i| "Paragraph #{i}\n\n" }.join + "- a\n- b\n\n| x |\n|---|\n| ~~y~~ |\n\n```sh\necho \"hi\"\n```\n"
       File.write(path, doc)
       env = { 'TM_FILEPATH' => path, 'TM_FILENAME' => 'my notes.md', 'TM_LINE_NUMBER' => '20', 'TM_THEME_PATH' => THEMES }
       out = run_command('Markdown preview.plist', doc, env)
@@ -207,12 +209,30 @@ class TestMarkdown < Minitest::Test
       assert_includes out, "<base href='file://#{dir}/my%20notes.md'>"
       assert_includes out, '<h1>Title</h1>'
       assert_includes out, '<p>Some <em>text</em> ü</p>'
-      assert_includes out, '<p id="scroll_to_here" >Paragraph 5</p>'
+      assert_includes out, '<td><del>y</del></td>'
+      assert_includes out, %Q{<pre><code class="language-sh">echo &quot;hi&quot;\n</code></pre>}
+      # Paragraph 5 is on line 13, 7 lines above the caret: scrolled to the top of the window.
+      assert_includes out, '<p id="scroll_to_here">Paragraph 5</p>'
+      assert_equal 1, out.scan('scroll_to_here').size - 1
+      refute_includes out, 'data-sourcepos'
       assert_includes out, '<script>window.location.hash = "scroll_to_here";</script>'
+
+      # Near the top of the document: no anchor.
+      out = run_command('Markdown preview.plist', doc, env.merge('TM_LINE_NUMBER' => '3'))
+      assert_includes out, '<p>Paragraph 1</p>'
+      assert_equal 1, out.scan('scroll_to_here').size
+      refute_includes out, 'data-sourcepos'
 
       out = run_command('Markdown preview.plist', doc, env.merge('TM_REFRESH' => '1', 'TM_MARKDOWN' => 'tr a-z A-Z'))
       assert_includes out, 'PARAGRAPH 6'
       refute_includes out, 'window.location.hash'
+
+      # Another processor’s HTML: the anchor is guessed from line numbers.
+      fake = File.join(dir, 'fake_markdown')
+      File.write(fake, "#!/bin/sh\nawk 'NF { print \"<p>\" $0 \"</p>\\n\" }'\n")
+      File.chmod(0755, fake)
+      out = run_command('Markdown preview.plist', doc, env.merge('TM_MARKDOWN' => fake))
+      assert_includes out, '<p id="scroll_to_here" >Paragraph 5</p>'
     end
   end
 end

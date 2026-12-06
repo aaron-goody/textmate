@@ -26,6 +26,21 @@ module BundleSupportTest
 
   module_function
 
+  # The cmark-gfm TextMate builds (Applications/cmark-gfm) and installs next to
+  # bin/markdown_to_html in the app; not in this source tree. $TM_CMARK if set,
+  # else the one in the build directory ‘ninja test’ runs from, else a default
+  # build. Exported as TM_CMARK so bin/markdown_to_html finds it.
+  def cmark
+    candidates = [ ENV['TM_CMARK'], ENV['TM_BUILD_DIR'] && File.join(ENV['TM_BUILD_DIR'], 'Applications/cmark-gfm/cmark-gfm'), *%w[ release debug ].map { |config| File.expand_path("~/build/textmate/#{config}/Applications/cmark-gfm/cmark-gfm") } ]
+    candidates.compact.find { |path| File.file?(path) && File.executable?(path) }
+  end
+
+  ENV['TM_CMARK'] = cmark # nil (unset) if not built
+
+  def skip_unless_cmark (test)
+    test.skip 'cmark-gfm is not built (set TM_CMARK or run ‘ninja cmark-gfm’)' unless ENV['TM_CMARK']
+  end
+
   def lib (name)
     File.join(SUPPORT, 'lib', name)
   end

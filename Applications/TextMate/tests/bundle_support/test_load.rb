@@ -8,6 +8,7 @@ class TestLoadLibraries < Minitest::Test
   LIBS.each do |path|
     name = path.delete_prefix(File.join(BundleSupportTest::SUPPORT, 'lib') + '/')
     define_method("test_load_#{name.gsub(/\W/, '_')}") do
+      BundleSupportTest.skip_unless_cmark(self) if name == 'markdown_to_help.rb' # a script: renders stdin with cmark-gfm
       _out, err, status = BundleSupportTest.ruby("require #{path.dump}")
       assert status.success?, "#{name} failed to load:\n#{err}"
       assert_empty err, "#{name} printed warnings:\n#{err}"

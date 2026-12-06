@@ -1,0 +1,10 @@
+#!/bin/sh
+# Markdown → HTML, for Markdown Preview, the Help commands and the Markdown bundle.
+#
+# CommonMark with GitHub’s extensions (tables, strikethrough, autolinks, task
+# lists, footnotes), rendered by the cmark-gfm that TextMate builds and installs
+# next to this script (Applications/cmark-gfm). Raw HTML is passed through, as
+# Markdown.pl did. Extra arguments go to cmark-gfm, e.g. --smart for curly quotes
+# and dashes (what SmartyPants.pl used to do). TM_CMARK overrides the cmark-gfm
+# executable (tests use it to run the one from the build directory).
+exec "${TM_CMARK:-${0%/*}/cmark-gfm}" --unsafe -e table -e strikethrough -e autolink -e tasklist -e footnotes "$@"

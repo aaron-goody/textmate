@@ -3,12 +3,21 @@ require "#{ENV['TM_SUPPORT_PATH']}/private/track_usage.rb"
 module TextMate
 	module Markdown
 		module_function
+
+		# Markdown → HTML with $TM_MARKDOWN if set (e.g. multimarkdown), else
+		# CommonMark with GitHub’s extensions (bin/markdown_to_html, cmark-gfm).
+		# Options for the default processor: :smart (curly quotes, dashes) and
+		# :sourcepos (data-sourcepos="line:col-line:col" on block elements).
 		def to_html(str, options = { })
 			filters = [ ]
 			if ENV.has_key?('TM_MARKDOWN_PRE_FILTER')
 				filters += ENV['TM_MARKDOWN_PRE_FILTER'].split(':').reject{ |s| s == '' }
 			end
-			filters << (ENV.has_key?('TM_MARKDOWN') ? '$TM_MARKDOWN' : '"$TM_SUPPORT_PATH/bin/Markdown.pl"')
+			if ENV.has_key?('TM_MARKDOWN')
+				filters << '$TM_MARKDOWN'
+			else
+				filters << [ '"$TM_SUPPORT_PATH/bin/markdown_to_html"', *('--smart' if options[:smart]), *('--sourcepos' if options[:sourcepos]) ].join(' ')
+			end
 			if ENV.has_key?('TM_MARKDOWN_POST_FILTER')
 				filters += ENV['TM_MARKDOWN_POST_FILTER'].split(':').reject{ |s| s == '' }
 			end

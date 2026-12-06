@@ -36,10 +36,10 @@ class TreeNode
   end
 end
 
-IO.popen('"$TM_SUPPORT_PATH/bin/Markdown.pl"|"$TM_SUPPORT_PATH/bin/SmartyPants.pl"', "r+") do |io|
+IO.popen('"$TM_SUPPORT_PATH/bin/markdown_to_html" --smart', "r+") do |io|
 
   Thread.new { ARGF.each_line { |line| 
-    io << line.gsub(/\[(.+?)\]\(\?(.+?)\)/){ '[' + $1 + '][?' + $2 + ']' + "\n[?" + $2 + "]: help:anchor='" + e_url($2) + "'%20bookID='TextMate%20Help'\n" }
+    io << line.gsub(/\[(.+?)\]\(\?(.+?)\)/){ "[#{$1}](help:anchor='#{e_url($2)}'%20bookID='TextMate%20Help')" }
   }; io.close_write }
 
   root = tree_node = TreeNode.new
@@ -54,7 +54,7 @@ IO.popen('"$TM_SUPPORT_PATH/bin/Markdown.pl"|"$TM_SUPPORT_PATH/bin/SmartyPants.p
       tree_node.attributes = $2
 
       contents << "\n<hr />\n" if level == 1
-      line = tree_node.new_heading
+      line = tree_node.new_heading + "\n"
     end
     line.gsub!(/<a href="#(.*?)"/) { %Q{<a href='javascript:goTo(&quot;#{$1}&quot;)'} }
     contents << line
