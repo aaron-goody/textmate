@@ -354,6 +354,16 @@ class TestPythonBundle < Minitest::Test
   # = Code snippets =
   # =================
 
+  # macOS has no `python`, only python3.
+  def test_shebangs_use_python3
+    snippets = Dir.glob(File.join(BUNDLE, 'Snippets', '*')).map { |path| OSX::PropertyList.load(File.binread(path)) }
+    assert_equal "#!/usr/bin/env python3\n", snippets.find { |s| s['tabTrigger'] == 'py' }['content']
+    Dir.glob(File.join(BUNDLE, '{Snippets,Templates,Commands}', '**', '*')).each do |path|
+      next if File.directory?(path)
+      refute_match(%r{#!\s*(?:/usr/bin/env\s+|\S*/)python(?![\w.])}, File.read(path), path)
+    end
+  end
+
   def test_new_function
     out, err, status = run_command('New Function.plist', 'TM_CURRENT_WORD' => 'frobnicate')
     assert status.success?, err
