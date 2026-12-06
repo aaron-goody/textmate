@@ -693,6 +693,26 @@ class CompileAssetCatalog < Compiler
   end
 end
 
+# An Icon Composer document (macOS 26+): the app icon as Assets.car, with its
+# light, dark and tinted renditions, plus a flattened «name».icns for older
+# macOS (Info.plist needs CFBundleIconName = CFBundleIconFile = «name»).
+class CompileAppIcon < Compiler
+  transforms '.icon' => '.car'
+
+  def transform(file, config, builddir)
+    dir  = File.join(builddir, "_#{self.class}", File.dirname(file))
+    name = File.basename(file, '.icon')
+    super.merge(
+      out:          [ File.join(dir, 'Assets.car'), File.join(dir, "#{name}.icns") ],
+      flags:        "#{config['AC_FLAGS']} --app-icon #{name.shellescape} --output-partial-info-plist #{File.join(dir, 'partial.plist').shellescape}",
+      # An absolute path: actool’s helper process may resolve a relative one against another directory.
+      command:      "xcrun actool --compile #{dir.shellescape} $flags #{File.expand_path(file).shellescape}",
+      description:  'App icon ‘${in}’…',
+      dependencies: Dir.glob("#{file}/**/*") + (config.dig(:inference, 'AC_FLAGS') || []),
+    )
+  end
+end
+
 class ConvertToUTF16 < Compiler
   transforms '.strings' => '.strings'
 
@@ -1012,7 +1032,8 @@ module Target
                 if key == :files
                   if links = Compiler.transform(file, config, target[:builddir])
                     rules += links
-                    file = links.last[:out]
+                    file, *more = Array(links.last[:out])
+                    more.each { |out| assets << [ out, File.join(dest, File.basename(out)), [] ] }
                   end
                 end
 
