@@ -619,6 +619,113 @@ class TestSubversion < Minitest::Test
     refute_match(/\bresolved\b/, File.read(File.join(SUPPORT, 'lib', 'operation_helper', 'commit_transaction.rb')))
   end
 
+  # ---- revision chooser (View Revision…, Diff With Revision…, Diff Revisions…)
+
+  # Dialog2 stand-in: logs its arguments; request_item (nib) answers with the
+  # queued items ('' = cancel, /re/ = the first item matching), alerts with
+  # the first button, progress windows open and close.
+  FAKE_DIALOG = <<~'RUBY'
+    require "#{ENV['TM_SUPPORT_PATH']}/lib/osx/plist"
+    File.open(ENV['SVN_TEST_DIALOG_LOG'], 'a') { |f| f.puts ARGV.join(' ') }
+    case ARGV[0]
+    when 'nib'
+      if ARGV[1] == '--load'
+        File.write("#{ENV['SVN_TEST_DIALOG_LOG']}.model", ARGV[ARGV.index('--model') + 1])
+        print 'token'
+      else
+        queue = File.readlines(ENV['SVN_TEST_DIALOG_QUEUE'], chomp: true)
+        File.write(ENV['SVN_TEST_DIALOG_QUEUE'], queue.drop(1).map { |line| "#{line}\n" }.join)
+        answer = queue.first.to_s
+        if answer =~ %r{\A/(.+)/\z}
+          answer = OSX::PropertyList.load(File.read("#{ENV['SVN_TEST_DIALOG_LOG']}.model"))['items'].grep(Regexp.new($1)).first
+        end
+        print({ 'eventInfo' => answer.empty? ? {} : { 'returnArgument' => [ answer ] } }.to_plist)
+      end
+    when 'alert' then print({ 'buttonClicked' => 0 }.to_plist)
+    when '-a'    then STDIN.read; print 'token'
+    when '-t'    then STDIN.read
+    end
+  RUBY
+
+  def run_chooser (script, *args, answers: [])
+    fake('dialog', "#!#{RbConfig.ruby}\n#{FAKE_DIALOG}")
+    File.write(File.join(@dir, 'dialog.queue'), answers.map { |answer| "#{answer}\n" }.join)
+    run_script(script, *args, extra: { 'SVN_TEST_DIALOG_LOG' => File.join(@dir, 'dialog.log'), 'SVN_TEST_DIALOG_QUEUE' => File.join(@dir, 'dialog.queue'),
+                                       'TM_SUPPORT_PATH' => BundleSupportTest::SUPPORT, 'TZ' => 'UTC', 'TM_MATE' => fake_mate })
+  end
+
+  def dialog_log
+    File.exist?(File.join(@dir, 'dialog.log')) ? File.read(File.join(@dir, 'dialog.log')) : ''
+  end
+
+  REV = { '2' => 'r2  2012-01-03  bob — Fix <things>', '1' => 'r1  2012-01-02  alice — Initial “import”' }
+
+  def test_view_revision
+    file = File.join(@work, 'file.txt')
+    out, err, status = run_chooser('bin/cat.rb', '--revision=?', '--send-to-mate', file, answers: [ REV['1'] ])
+    assert status.success?, err
+    assert_empty out
+    assert_equal [ 'log', '--xml', file, 'cat', '--revision', '1', file ], svn_args
+    assert_match(/^nib --load .*\/RequestItem\.nib/, dialog_log)
+    assert_includes dialog_log, 'View revision of “file.txt”:'
+    assert_includes dialog_log, 'r2  2012-01-03  bob — Fix &lt;things&gt;' # newest first, first line of the message
+    assert_operator dialog_log.index('r2  '), :<, dialog_log.index('r1  ')
+    assert_equal [ '-w', '--name', 'file.txt (r1)' ], File.read(File.join(@dir, 'mate.args')).split("\n")[0..2]
+  end
+
+  def test_diff_with_revision
+    File.write(File.join(@dir, 'diff.out'), "Index: file.txt\n===\n--- file.txt\n+++ file.txt\n@@ -1 +1 @@\n-a\n+b\n")
+    _, err, status = run_chooser('bin/diff.rb', '--revision=?', '--send-to-mate', File.join(@work, 'file.txt'), answers: [ REV['2'] ])
+    assert status.success?, err
+    assert_equal [ 'diff', '-r', '2', 'file.txt' ], svn_args.drop(3)
+    assert_includes dialog_log, 'Diff “file.txt” with revision:'
+    assert_includes File.read(File.join(@dir, 'mate.content')), "-a\n+b\n"
+  end
+
+  def test_diff_revisions
+    File.write(File.join(@dir, 'diff.out'), "Index: file.txt\n===\n--- file.txt\n+++ file.txt\n@@ -1 +1 @@\n-a\n+b\n")
+    _, err, status = run_chooser('bin/diff.rb', '--revision=:', '--send-to-mate', File.join(@work, 'file.txt'), answers: [ REV['2'] ])
+    assert status.success?, err
+    assert_equal [ 'diff', '-r', '1:2', 'file.txt' ], svn_args.drop(3) # older first; the second list had one revision left
+    assert_equal 1, dialog_log.scan(/^nib --load/).size
+    assert_includes dialog_log, 'First revision of “file.txt” to compare:'
+  end
+
+  def test_revision_chooser_cancelled
+    [ [ 'bin/cat.rb', '--revision=?' ], [ 'bin/diff.rb', '--revision=?' ], [ 'bin/diff.rb', '--revision=:' ] ].each do |script, arg|
+      FileUtils.rm_f(File.join(@dir, 'svn.args'))
+      out, err, status = run_chooser(script, arg, '--send-to-mate', File.join(@work, 'file.txt'), answers: [ '' ])
+      assert status.success?, "#{script} #{arg}: #{err}"
+      assert_empty out
+      assert_equal [ 'log', '--xml', File.join(@work, 'file.txt') ], svn_args, "#{script} #{arg} ran svn after cancelling"
+    end
+  end
+
+  def test_revision_chooser_without_enough_revisions
+    File.write(File.join(@dir, 'log.out'), "<?xml version=\"1.0\"?>\n<log>\n</log>\n")
+    _, err, status = run_chooser('bin/cat.rb', '--revision=?', File.join(@work, 'file.txt'))
+    assert status.success?, err
+    assert_match(/^alert .*No Revisions/, dialog_log)
+    assert_equal [ 'log', '--xml', File.join(@work, 'file.txt') ], svn_args
+
+    File.write(File.join(@dir, 'log.out'), LOG_XML.sub(/<logentry revision="1">.*<\/logentry>/m, ''))
+    FileUtils.rm_f([ File.join(@dir, 'dialog.log'), File.join(@dir, 'svn.args') ])
+    _, err, status = run_chooser('bin/diff.rb', '--revision=:', File.join(@work, 'file.txt'))
+    assert status.success?, err
+    assert_match(/^alert .*Not Enough Revisions/, dialog_log)
+    refute_match(/^nib/, dialog_log)
+  end
+
+  def test_revision_commands
+    [ [ 'View Revision…', 'cat', '--revision=?' ], [ 'Diff With Revision…', 'diff', '--revision=?' ], [ 'Diff Revisions…', 'diff', '--revision=:' ] ].each do |name, *args|
+      FileUtils.rm_f(File.join(@dir, 'tmsvn.args'))
+      _, err, status = run_command(name)
+      assert status.success?, "#{name}: #{err}"
+      assert_equal args, tmsvn_args.first(2), name
+    end
+    refute Dir.exist?(File.join(SUPPORT, 'nibs')), 'the Dialog1 RevisionSelector.nib is gone'
+  end
+
   def test_library_debug_entry_points
     # The views open their HTML with the default browser (not Safari).
     fake('open', "#!/bin/sh\ncp \"$1\" \"#{@dir}/opened.html\"\n")
@@ -789,6 +896,20 @@ class TestSubversionWithSvn < Minitest::Test
     _, err, status = run_script('bin/resolved.rb', file)
     assert status.success?, err
     assert_equal '', svn!(SVN, 'status', '-q', @work).lines.grep(/^C/).join
+  end
+
+  def test_view_and_diff_revisions
+    fake('dialog', "#!#{RbConfig.ruby}\n#{TestSubversion::FAKE_DIALOG}")
+    fake('mate', "#!/bin/sh\nfor last; do :; done; cat \"$last\" >> \"#{@dir}/mate.content\"\n")
+    File.write(File.join(@dir, 'dialog.queue'), "/^r1 .* — Initial <import>$/\n/^r2 /\n")
+    extra = { 'SVN_TEST_DIALOG_LOG' => File.join(@dir, 'dialog.log'), 'SVN_TEST_DIALOG_QUEUE' => File.join(@dir, 'dialog.queue'), 'TM_MATE' => File.join(@bin, 'mate') }
+    _, err, status = run_script('bin/cat.rb', '--revision=?', '--send-to-mate', File.join(@work, 'file.txt'), extra: extra)
+    assert status.success?, err
+    assert_equal "one\ntwo\n", File.read(File.join(@dir, 'mate.content'))
+
+    _, err, status = run_script('bin/diff.rb', '--revision=:', '--send-to-mate', File.join(@work, 'file.txt'), extra: extra)
+    assert status.success?, err
+    assert_includes File.read(File.join(@dir, 'mate.content')), "-two\n+TWO!\n"
   end
 
   def test_commit

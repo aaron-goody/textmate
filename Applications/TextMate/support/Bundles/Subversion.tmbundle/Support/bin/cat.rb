@@ -26,7 +26,10 @@ end
 
 optparser.parse!
 target = ARGV.first
-revision = Subversion::RevisionChooser.new(target).revision.to_s if revision == "?"
+if revision == '?'
+  revision = Subversion::RevisionChooser.new(target).revision("View revision of “#{File.basename(target)}”:")
+  exit 0 if revision.nil?
+end
 content = Subversion.cat(target, revision)
   
 if send_to_mate

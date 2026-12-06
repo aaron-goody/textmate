@@ -59,7 +59,7 @@ unless files.empty?
       exit
     end
     chooser = Subversion::RevisionChooser.new(files.first)
-    revision = (revision == '?') ? chooser.revision : chooser.range
+    revision = (revision == '?') ? chooser.revision("Diff “#{File.basename(files.first)}” with revision:") : chooser.range
     exit 0 if revision.nil?
   end
   

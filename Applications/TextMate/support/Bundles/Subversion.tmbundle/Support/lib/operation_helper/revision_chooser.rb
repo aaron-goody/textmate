@@ -1,62 +1,56 @@
-  require "#{ENV["TM_SUPPORT_PATH"]}/lib/ui"
-require "#{File.dirname(__FILE__)}/../subversion.rb"
+require "#{ENV['TM_SUPPORT_PATH']}/lib/ui"
+require "#{__dir__}/../subversion"
 
 module Subversion
 
+  # Lets the user pick revisions of a file or folder from its log, in
+  # TextMate’s list dialog (Dialog2). The methods return nil when there is no
+  # revision to pick (after saying so) or the dialog is cancelled.
   class RevisionChooser
 
-    @@nib = "#{File.dirname(__FILE__)}/../../nibs/RevisionSelector.nib"
     def initialize(path)
       @path = path
     end
 
-    def log
-      @log ||= Subversion.log(@path, :quiet => true)
+    # The revisions that changed the path, newest first, as [ revision, label ].
+    def history
+      @history ||= Subversion.log(@path).ordered_entries.map do |entry|
+        date = entry.date.respond_to?(:strftime) ? entry.date.getlocal.strftime('%Y-%m-%d') : entry.date
+        msg = entry.msg.to_s.strip.lines.first.to_s.chomp
+        [ entry.rev.to_s, [ "r#{entry.rev}", date, entry.author, ].compact.join('  ') + (msg.empty? ? '' : " — #{msg}") ]
+      end
     end
 
-    def revision
-      r = choose
-      r.nil? ? nil : r.first
+    # A revision, e.g. "12".
+    def revision(prompt = "Choose a revision of “#{name}”:")
+      choose(prompt, history)
     end
 
+    # Two revisions, older first, e.g. "7:12".
     def range
-      r = choose(true)
-      r.nil? ? nil : r.join(':')
+      if history.size < 2
+        TextMate::UI.alert(:informational, 'Not Enough Revisions', "“#{name}” has only #{history.size == 1 ? 'one revision' : 'no revisions'}, there is nothing to compare.", 'OK')
+        return nil
+      end
+      first = choose("First revision of “#{name}” to compare:", history) or return nil
+      second = choose("Compare revision #{first} of “#{name}” with:", history.reject { |rev, _| rev == first }) or return nil
+      [ first, second ].sort_by(&:to_i).join(':')
     end
 
     private
 
-    def choose(range = false)
-      revcount = (range ? 2 : 1)
-      initial_params = {'title' => File.basename(@path), 'entries' => [], 'hideProgressIndicator' => false}
-      revision = nil
-      TextMate::UI.dialog(:nib => @@nib, :center => true, :parameters => initial_params) do |dialog|
-        Thread.new { dialog.parameters = {'entries' => log.ordered_entries, 'hideProgressIndicator' => true} }
-        dialog.wait_for_input do |params|
-          revision = params['returnArgument']
-          button_clicked = params['returnButton']
-          if (button_clicked != nil) and (button_clicked == 'Cancel')
-            false
-          else
-            unless revision.length == revcount then
-              TextMate::UI.alert(:warning, "Wrong number of revisions selected", "Please select #{revcount} revision#{revcount == 1 ? '' : 's'}")
-              true
-            else
-              false
-            end
-          end
-        end
+    def name
+      File.basename(@path)
+    end
+
+    def choose(prompt, items)
+      if items.empty?
+        TextMate::UI.alert(:informational, 'No Revisions', "No revisions of “#{name}” found.", 'OK')
+        return nil
       end
-      revision
+      label = TextMate::UI.request_item(:title => 'Choose Revision', :prompt => prompt, :items => items.map(&:last))
+      label && items.find { |_, item| item == label }.first
     end
 
   end
-end
-
-
-if __FILE__ == $0
-  path = gets.chomp
-  chooser = Subversion::RevisionChooser.new(path)
-  puts chooser.revision
-  puts chooser.range
 end
