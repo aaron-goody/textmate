@@ -9,15 +9,18 @@
 
 require ENV['TM_BUNDLE_SUPPORT'] + '/bin/db_browser_lib.rb'
 
+require 'cgi/escape'
+
 options = OpenStruct.new
 get_connection_settings(options)
+word = ENV['TM_CURRENT_WORD'].to_s.downcase
 
 if options.server == 'mysql'
-  url = "http://dev.mysql.com/#{ENV['TM_CURRENT_WORD'].downcase}"
+  url = "https://dev.mysql.com/doc/search/?q=#{CGI.escape(word)}"
 elsif options.server == 'postgresql'
-  url = "http://www.postgresql.org/docs/current/static/sql-#{ENV['TM_CURRENT_WORD'].downcase}.html"
-  if `curl --silent -I "#{url}" | grep '200 OK'`.empty?
-    url = "http://search.postgresql.org/search?q=#{ENV['TM_CURRENT_WORD'].downcase}"
+  url = "https://www.postgresql.org/docs/current/sql-#{CGI.escape(word)}.html"
+  unless system('curl', '--silent', '--fail', '--head', '--location', '--max-time', '5', '--output', '/dev/null', url)
+    url = "https://www.postgresql.org/search/?u=%2Fdocs%2Fcurrent%2F&amp;q=#{CGI.escape(word)}"
   end
 end
 puts "&lt;script&gt;window.location='#{url}'&lt;/script&gt;"</string>

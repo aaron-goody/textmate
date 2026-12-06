@@ -637,7 +637,7 @@ class TestSQL < Minitest::Test
     out, err, status = Open3.capture3(env('TM_CURRENT_WORD' => 'SELECT'), RbConfig.ruby, '-w', '-r', File.join(@dir, 'prelude.rb'), '-e', code)
     assert status.success?, err
     assert_empty err.lines.reject { |line| line.start_with?(BundleSupportTest::SUPPORT) }.join
-    assert_equal "<script>window.location='http://dev.mysql.com/select'</script>\n", out
+    assert_equal "<script>window.location='https://dev.mysql.com/doc/search/?q=select'</script>\n", out
   end
 
   def test_copy_condensed_sql
