@@ -116,3 +116,6 @@ setup_external_links();
 HTML
 
 end
+
+# The page is incomplete if cmark-gfm did not run (e.g. not built).
+abort "markdown_to_help: markdown_to_html failed (#{$?})" unless $?.success?

@@ -32,8 +32,9 @@ class TestTODOBundle < Minitest::Test
         'PATH'              => "#{BundleSupportTest::SUPPORT}/bin:/usr/bin:/bin:/usr/sbin:/sbin",
         'LC_CTYPE'          => 'en_US.UTF-8',
         'RUBYLIB'           => BundleSupportTest.lib(''),
+        'TM_CMARK'          => ENV['TM_CMARK'], # cmark-gfm from the build directory, for the Help page
       }.merge(env)
-      out, err, status = Open3.capture3(full_env, script, stdin_data: stdin, chdir: tmp, unsetenv_others: true)
+      out, err, status = Open3.capture3(full_env.compact, script, stdin_data: stdin, chdir: tmp, unsetenv_others: true)
       [ out.force_encoding('UTF-8'), err, status ]
     end
   end
@@ -112,6 +113,7 @@ class TestTODOBundle < Minitest::Test
   end
 
   def test_help
+    BundleSupportTest.skip_unless_cmark(self)
     out, err, status = run_command('Help')
     assert status.success?, err
     assert_includes out, %{<a href="javascript:void(0)" onClick="TextMate.system(}

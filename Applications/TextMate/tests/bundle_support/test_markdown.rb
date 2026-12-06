@@ -101,6 +101,12 @@ class TestMarkdown < Minitest::Test
   # = markdown_to_help.rb =
   # ======================
 
+  def test_help_without_cmark
+    _out, err, status = Open3.capture3({ 'TM_CMARK' => '/nonexistent/cmark-gfm' }, RbConfig.ruby, BundleSupportTest.lib('markdown_to_help.rb'), stdin_data: "# x\n")
+    refute status.success?
+    assert_match(/markdown_to_html failed/, err)
+  end
+
   def help (markdown)
     out, err, status = Open3.capture3({ 'TM_BUNDLE_SUPPORT' => '/Bundle/Support' }, RbConfig.ruby, '-w', BundleSupportTest.lib('markdown_to_help.rb'), stdin_data: markdown)
     assert status.success?, err
