@@ -47,6 +47,9 @@ class TestMathBundle < Minitest::Test
   def test_subtract_numbers
     assert_command ' = 7', 'Subtract Numbers in Line / Selection', "10 3"
     assert_command ' = 997.5', 'Subtract Numbers in Line / Selection', "1,000 2.5"
+    assert_command ' = 4', 'Subtract Numbers in Line / Selection', "  $10 - 3 - 2.5 - .5\n"
+    assert_command ' = 1.25', 'Subtract Numbers in Line / Selection', "3.5 2.25"
+    assert_command ' = -10', 'Subtract Numbers in Line / Selection', "0 10"
   end
 
   def test_evaluate
