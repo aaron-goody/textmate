@@ -3,6 +3,7 @@ require 'fileutils'
 require 'tmpdir'
 require 'erb'
 require 'cgi/escape'
+require 'json'
 
 # Mercurial bundle: the Support scripts turn hg output into HTML. hg itself is
 # replaced by a fake script that replays captured output, so these tests run
@@ -160,34 +161,94 @@ class TestMercurial < Minitest::Test
     assert_includes out, 'File(s) not modified'
   end
 
-  def test_log
-    # What `hg log --style map-log.changelog` produces: ERB, run by format_log.rb.
-    template = File.read(File.join(SUPPORT, 'map-log.changelog'))[/^changeset = "(.*)"$/, 1].gsub('\\"', '"').gsub('\\n', "\n")
-    hg_out = %w[ 2 1 ].map do |rev|
-      template.gsub('{rev}', rev).gsub('{node|short}', "abc#{rev}").gsub('{author|person}', 'Bob &amp; Co')
-              .gsub('{desc|firstline|fill68|strip}', "Change #{rev}").gsub(/\{(tags|branches)\}/, '')
-    end.join
-    out, err = run_script('format_log.rb', stdin: hg_out)
-    assert_empty err
-    assert_includes out, '<table class="log">'
-    assert_includes out, '<table class="log alternate">'
-    assert_includes out, '<td>2:abc2</td>'
-    assert_includes out, 'Change 1'
+  # What hg prints for hg_log.rb's template: a JSON object per changeset.
+  # The message would have been run as Ruby by the old ERB-based log.
+  CHANGESETS = [
+    { 'rev' => 3, 'node' => '3333333333334444444444', 'branch' => 'stable', 'tags' => [ 'tip' ], 'bookmarks' => [ 'feature' ],
+      'author' => 'Bob & Co <bob@example.com>', 'date' => [ 1325584800, -3600 ], 'p1rev' => 1, 'p2rev' => 2,
+      'desc' => "Merge <%= `touch PWNED` %> \"things\"\n\nDetails & more", 'file_adds' => [ 'dir/a file.txt' ], 'file_mods' => [ 'file.txt' ], 'file_dels' => [ 'old.txt' ] },
+    { 'rev' => 2, 'node' => '2222222222223333333333', 'branch' => 'default', 'tags' => [], 'bookmarks' => [],
+      'author' => 'alice', 'date' => [ 1325498400, 0 ], 'p1rev' => 1, 'p2rev' => -1,
+      'desc' => 'Second', 'file_adds' => [], 'file_mods' => [ 'file.txt' ], 'file_dels' => [] },
+  ]
+
+  def fake_log_hg (output)
+    File.write(File.join(@dir, 'log.json'), output)
+    fake('hg', <<~SH)
+      #!/bin/sh
+      printf '%s|' "$@" >> "#{@dir}/hg.log"; echo "HGPLAIN=$HGPLAIN" >> "#{@dir}/hg.log"
+      case "$1" in
+        root) echo "#{@dir}/repo root" ;;
+        *)    cat "#{@dir}/log.json"; [ -f "#{@dir}/log.err" ] && cat "#{@dir}/log.err" >&2 ;;
+      esac
+      exit 0
+    SH
   end
 
-  def test_log_verbose_file_links
-    file = File.read(File.join(SUPPORT, 'map-log.changelog'))[/^file = '(.*)'$/, 1].gsub("\\'", "'").gsub('\\"', '"').gsub('\\n', "\n")
-    hg_out = "<% $therev = 3 %>" + file.gsub('{file}', 'dir/a file.txt')
-    out, err = run_script('format_log.rb', stdin: hg_out)
+  def test_log
+    fake_log_hg(CHANGESETS.map { |c| JSON.generate(c) + "\n" }.join)
+    out, err, status = run_command('Log', extra: { 'TM_SELECTED_FILES' => "'#{@work}/file.txt' '#{@work}/a b.txt'" })
+    assert status.success?, err
     assert_empty err
-    assert_includes out, "txmt://open?url=file%3a%2f%2f#{ERB::Util.url_encode(@work + '/dir/a file.txt')}"
-    assert_includes out, 'diff_and_open_tm('
-    assert_includes out, ", 3, '/tmp/"
+    refute File.exist?(File.join(@work, 'PWNED'))
+    assert_includes out, '<table class="log">'
+    assert_includes out, '<table class="log alternate">'
+    assert_includes out, '<tr><th>Changeset:</th><td>3:333333333333</td></tr>'
+    assert_includes out, '<tr><th>Branch:</th><td>stable</td></tr>'
+    assert_includes out, '<tr><th>User:</th><td>Bob &amp; Co</td></tr>'
+    assert_includes out, '<pre>Merge &lt;%= `touch PWNED` %&gt; &quot;things&quot;</pre>'
+    refute_includes out, 'Details'
+    log = File.read(File.join(@dir, 'hg.log'))
+    assert_match(/^log\|-l\|10\|-T\|\{dict\(rev, .*\}\\n\|--\|#{Regexp.escape(@work)}\/file\.txt\|#{Regexp.escape(@work)}\/a b\.txt\|HGPLAIN=1$/, log)
+  end
+
+  def test_log_verbose
+    fake_log_hg(CHANGESETS.map { |c| JSON.generate(c) + "\n" }.join)
+    out, err, status = run_command('Log -v', extra: { 'TZ' => 'UTC', 'TM_HG_LOG_LIMIT' => '0' })
+    assert status.success?, err
+    refute File.exist?(File.join(@work, 'PWNED'))
+    assert_includes out, '<tr><th>Revision:</th><td>3 <small>(3333333333334444444444)</small></td></tr>'
+    assert_includes out, '<tr><th>Bookmark(s):</th><td>feature</td></tr>'
+    assert_includes out, '<tr><th>Parent(s):</th><td>1, 2</td></tr>'
+    assert_equal 1, out.scan('Parent(s)').size # not for 2, whose parent is 1
+    assert_includes out, '<tr><th>User:</th><td>Bob &amp; Co &lt;bob@example.com&gt;</td></tr>'
+    assert_includes out, '<tr><th>Date:</th><td>2012-01-03 11:00 +0100</td></tr>' # hg’s offset is seconds west of UTC
+    assert_includes out, "<pre>Merge &lt;%= `touch PWNED` %&gt; &quot;things&quot;\n\nDetails &amp; more</pre>"
+    root = "#{@dir}/repo root"
+    assert_includes out, %Q{<li class="added"><a href="txmt://open?url=file%3a%2f%2f#{ERB::Util.url_encode("#{root}/dir/a file.txt")}">dir/a file.txt</a></li>}
+    assert_includes out, '<li class="deleted">old.txt</li>'
+    assert_match(/<li class="modified"><a href="[^"]*file\.txt">file\.txt<\/a> &nbsp;<small>\(<a href="#" onclick="run_command\(/, out)
+    refute_match(%r{/tmp/|open -a}, out)
+    assert_match(/^log\|-T\|/, File.read(File.join(@dir, 'hg.log'))) # no limit
+
+    # The “Diff With Previous” link: the changes revision 3 made, into a new document.
+    onclick = CGI.unescapeHTML(out[/<a href="#" onclick="([^"]*)">Diff With Previous/, 1])
+    cmd = JSON.parse(onclick[/\Arun_command\((".*")\); return false;\z/, 1])
+    fake('hg', "#!/bin/sh\necho \"$PWD|$*\" > \"#{@dir}/diff.args\"\necho '+change'\n")
+    fake('mate', "#!/bin/sh\necho \"$*\" > \"#{@dir}/mate.args\"\ncat > \"#{@dir}/mate.stdin\"\n")
+    FileUtils.mkdir_p(root)
+    _, err, status = Open3.capture3(env('TM_MATE' => File.join(@bin, 'mate')), '/bin/bash', '-c', cmd)
+    assert status.success?, err
+    assert_equal "#{root}|diff -c 3 -- #{root}/file.txt\n", File.read(File.join(@dir, 'diff.args'))
+    assert_equal "--no-wait --type source.diff --name file.txt (r3).diff\n", File.read(File.join(@dir, 'mate.args'))
+    assert_equal "+change\n", File.read(File.join(@dir, 'mate.stdin'))
   end
 
   def test_incoming
-    out, = run_script('format_log.rb', stdin: "comparing\nsearching for changes\nno changes found\n", args: [ '--in' ])
-    assert_includes out, '<p id="hginfo">searching for changes...<br />no changes found</p>'
+    fake_log_hg("comparing with /remote/repo\nsearching for changes\nno changes found\n")
+    out, err, status = run_command('incoming')
+    assert status.success?, err
+    assert_includes out, '<p id="hginfo">comparing with /remote/repo<br />searching for changes<br />no changes found</p>'
+    assert_match(/^incoming\|-T\|/, File.read(File.join(@dir, 'hg.log')))
+
+    fake_log_hg("comparing with /remote/repo\nsearching for changes\n" + JSON.generate(CHANGESETS.last) + "\n")
+    File.write(File.join(@dir, 'log.err'), "abort: <no> default push path\n")
+    out, err, status = run_command('outgoing')
+    assert status.success?, err
+    assert_includes out, '<tr><th>Revision:</th><td>2 <small>(2222222222223333333333)</small></td></tr>'
+    assert_includes out, '<li class="modified"><a href="txmt://open?url=file%3a%2f%2f'
+    refute_includes out, 'Diff With Previous' # not for changesets that are not here (incoming)
+    assert_includes out, '<div class="error"><pre>abort: &lt;no&gt; default push path'
   end
 
   def test_commit
