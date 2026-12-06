@@ -16,7 +16,7 @@ module TextMate
         begin
           yield d
         rescue StandardError => error
-          puts 'Received exception: ' + error
+          puts 'Received exception: ' + error.message
           puts pretty_print_exception(error)
         ensure
           d.close
@@ -24,10 +24,10 @@ module TextMate
       end
 
       def pretty_print_exception(e)
-        str = "#{e.class.name}: #{e.message.sub(/`(\w+)'/, '‘\1’').sub(/ -- /, ' — ')}\n\n"
+        str = "#{e.class.name}: #{e.message.sub(/[`'](\w+)'/, '‘\1’').sub(/ -- /, ' — ')}\n\n"
 
         e.backtrace.each do |b|
-          if b =~ /(.*?):(\d+)(?::in\s*`(.*?)')?/ then
+          if b =~ /(.*?):(\d+)(?::in\s*[`'](.*?)')?/ then
             file, line, method = $1, $2, $3
             display_name = File.basename(file)
             str << "At line #{line} in ‘#{display_name}’ "
@@ -43,7 +43,7 @@ module TextMate
       # present an alert
       def alert(style, title, message, *buttons)
         styles = [:warning, :informational, :critical]
-        raise "style must be one of #{types.inspect}" unless styles.include?(style)
+        raise "style must be one of #{styles.inspect}" unless styles.include?(style)
 
         params = [ '--alertStyle', style.to_s, '--title', title, '--body', message ]
         buttons.each_with_index { |str, i| params += [ "--button#{i+1}", str ] }
@@ -182,27 +182,30 @@ module TextMate
         request_string_core('Enter password:', 'RequestSecureString', options, &block)
       end
 
-      # show a standard open file dialog
+      # Show a standard open file panel (Dialog2’s filepanel command).
+      #
+      # Options:
+      # * <tt>:title</tt>            -- window title (default “Select File”)
+      # * <tt>:prompt</tt>           -- message shown inside the panel
+      # * <tt>:button1</tt>          -- title of the action button (default “Open”)
+      # * <tt>:directory</tt>        -- initial directory (alias <tt>:with_directory</tt>)
+      # * <tt>:default</tt>          -- initial file name (alias <tt>:filename</tt>)
+      # * <tt>:only_directories</tt> -- select folders instead of files
+      # * <tt>:extensions</tt>       -- allowed extensions, a string or array (alias <tt>:with_extensions</tt>)
+      # * <tt>:select_multiple</tt>  -- allow selecting more than one item
+      # * <tt>:show_hidden</tt>      -- show hidden files
+      #
+      # Returns an array of the selected paths (also for a single selection),
+      # or nil if the panel was cancelled. With a block, the array is yielded
+      # and the block’s value returned; cancelling raises SystemExit instead.
       def request_file(options = Hash.new,&block)
-        _options = default_options_for_cocoa_dialog(options)
-        _options["title"] = options[:title] || "Select File"
-        _options["informative-text"] = options[:prompt] || ""
-        _options["text"] = options[:default] || ""
-        _options["select-only-directories"] = "" if options[:only_directories]
-        _options["with-directory"] = options[:directory] if options[:directory]
-        cocoa_dialog("fileselect", _options,&block)
+        file_panel('Select File', options, &block)
       end
 
-      # show a standard open file dialog, allowing multiple selections
+      # show a standard open file panel, allowing multiple selections
+      # (same options and result as request_file)
       def request_files(options = Hash.new,&block)
-        _options = default_options_for_cocoa_dialog(options)
-        _options["title"] = options[:title] || "Select File(s)"
-        _options["informative-text"] = options[:prompt] || ""
-        _options["text"] = options[:default] || ""
-        _options["select-only-directories"] = "" if options[:only_directories]
-        _options["with-directory"] = options[:directory] if options[:directory]
-        _options["select-multiple"] = ""
-        cocoa_dialog("fileselect", _options,&block)
+        file_panel('Select File(s)', { :select_multiple => true }.merge(options), &block)
       end
 
       # Request an item from a list of items
@@ -279,7 +282,7 @@ module TextMate
 
             # this is a workaround for a presumed Leopard bug, see log entry for revision 8566 for more info
             if animate = start_parameters['progressAnimate']
-              open("|\"$DIALOG\" -t#{@dialog_token}", "w") { |io| io << { 'progressAnimate' => animate }.to_plist }
+              ::IO.popen("\"$DIALOG\" -t#{@dialog_token}", "w") { |io| io << { 'progressAnimate' => animate }.to_plist }
             end
           end
 
@@ -325,8 +328,12 @@ module TextMate
 
       private
 
+      # Run a Dialog2 command and parse the property list it prints (nil if
+      # nothing was printed). The command does not get our standard input:
+      # Dialog2 would read it as a property list of extra parameters.
       def run_dialog(command, *parms)
-        open("|\"$DIALOG\" #{command} #{parms.shelljoin}") { |io| Plist.parse_xml(io) }
+        dialog = ENV['DIALOG'] or raise 'DIALOG is not set (TextMate sets it for bundle commands)'
+        ::IO.popen([ dialog, command, *parms ], in: File::NULL) { |io| Plist.parse_xml(io) }
       end
 
       def run_modal_dialog(*params)
@@ -354,41 +361,46 @@ module TextMate
         end
       end
 
-      def cocoa_dialog(type, options)
-        str = ""
-        options.each_pair do |key, value|
-          unless value.nil?
-            str << " --#{key.shellescape} "
-            str << Array(value).shelljoin
-          end
+      # common to request_file, request_files
+      def file_panel(default_title, options)
+        args = []
+        add = lambda do |key, value|
+          # Dialog2 takes an argument starting with “--” as the next option
+          # unless it is preceded by a lone “--”.
+          args << "--#{key}"
+          args << '--' if value.start_with?('--')
+          args << value
         end
-        result = %x{"$TM_SUPPORT_PATH/bin/CocoaDialog.app/Contents/MacOS/CocoaDialog" 2>/dev/console #{type.shellescape} #{str} --float}
-        result = result.to_a.map{|line| line.chomp}
-        if (type == "fileselect")
-          if result.length == 0
-            return_value = options['button2'] # simulate cancel
-          end
-        else
-          return_value, result = *result
+
+        add['title', (options[:title] || default_title).to_s]
+        add['message', options[:prompt].to_s] unless options[:prompt].to_s.empty?
+        add['prompt', options[:button1].to_s] unless options[:button1].to_s.empty?
+
+        filename = options[:default] || options[:filename]
+        add['filename', filename.to_s] unless filename.to_s.empty?
+
+        directory = options[:directory] || options[:with_directory]
+        add['defaultDirectory', File.expand_path(directory.to_s)] unless directory.to_s.empty?
+
+        if options[:only_directories]
+          add['canChooseFiles', '0']
+          add['canChooseDirectories', '1']
         end
-        if return_value == options["button2"] then
+
+        if extensions = options[:extensions] || options[:with_extensions]
+          add['allowedFileTypes', Array(extensions).map { |ext| ext.to_s.delete_prefix('.') }.to_plist]
+        end
+
+        add['allowsMultipleSelection', '1'] if options[:select_multiple]
+        add['showsHiddenFiles', '1'] if options[:show_hidden]
+
+        res   = run_dialog('filepanel', *args)
+        paths = res['paths'] if res.is_a?(Hash)
+        if paths.nil? || paths.empty?
           block_given? ? raise(SystemExit) : nil
         else
-          block_given? ? yield(result) : result
+          block_given? ? yield(paths) : paths
         end
-      end
-
-      def default_buttons(user_options = Hash.new)
-        options = Hash.new
-        options['button1'] = user_options[:button1] || "OK"
-        options['button2'] = user_options[:button2] || "Cancel"
-        options
-      end
-
-      def default_options_for_cocoa_dialog(user_options = Hash.new)
-        options = default_buttons(user_options)
-        options["string-output"] = ""
-        options
       end
 
     end
