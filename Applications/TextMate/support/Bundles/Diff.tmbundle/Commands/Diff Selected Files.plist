@@ -14,7 +14,7 @@ if [[ ${#arr[@]} != 2 ]]; then
    exit_show_tool_tip
 fi
 
-perl "$TM_BUNDLE_SUPPORT/Diff.pl"
+"$TM_SUPPORT_PATH/bin/tmruby" "$TM_BUNDLE_SUPPORT/diff.rb"
 </string>
 	<key>input</key>
 	<string>none</string>
