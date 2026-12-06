@@ -5,7 +5,7 @@
 	<key>beforeRunningCommand</key>
 	<string>saveActiveFile</string>
 	<key>command</key>
-	<string>#!/usr/bin/env ruby18
+	<string>#!/usr/bin/env tmruby
 
 # This is a little more convoluted than it needs to be
 # just to ensure that we can do an OK job on really long
@@ -31,7 +31,7 @@ while(line != nil)
 end
 
 if(spacing != nil)
-	fp = IO.popen("cat \"#{ENV['TM_FILEPATH']}\" | unexpand -t #{spacing}", "r")
+	fp = IO.popen(["unexpand", "-t", spacing.to_s, ENV['TM_FILEPATH']], "r")
 	line = fp.gets()
 	while(line != nil)
 		print line

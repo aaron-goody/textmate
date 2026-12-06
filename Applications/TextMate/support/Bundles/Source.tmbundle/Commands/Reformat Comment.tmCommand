@@ -5,7 +5,7 @@
 	<key>beforeRunningCommand</key>
 	<string>nop</string>
 	<key>command</key>
-	<string>#!/usr/bin/env ruby18
+	<string>#!/usr/bin/env tmruby
 
 $LOAD_PATH &lt;&lt; "#{ENV["TM_SUPPORT_PATH"]}/lib"
 require "escape"
@@ -18,12 +18,12 @@ else
   TextMate.exit_show_tool_tip("Unable to determine comment character.")
 end
 
-flags = %Q{-p "#{cstring}"}
-flags += " --retabify" unless ENV["TM_SOFT_TABS"] == "YES"
-flags += " -c #{ENV['TM_COLUMNS'].nil? ? 80 : ENV['TM_COLUMNS']}"
+flags = [ "-p", cstring ]
+flags &lt;&lt; "--retabify" unless ENV["TM_SOFT_TABS"] == "YES"
+flags += [ "-c", "#{ENV['TM_COLUMNS'].nil? ? 80 : ENV['TM_COLUMNS']}" ]
 
-command = "ruby18 #{e_sh(ENV["TM_BUNDLE_SUPPORT"])}/bin/rubywrap.rb #{flags}"
-text    = open("| #{command}", "r+") do |wrapper|
+command = [ "tmruby", "#{ENV["TM_BUNDLE_SUPPORT"]}/bin/rubywrap.rb", *flags ]
+text    = IO.popen(command, "r+") do |wrapper|
   wrapper &lt;&lt; ctext
   wrapper.close_write
   wrapper.read

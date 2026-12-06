@@ -17,7 +17,7 @@ module BundlesTest
     'Apache', 'Bundle Development', 'C', 'CSS', 'Git', 'HTML',
     'JSON', 'JavaScript', 'Mail', 'Make', 'Markdown',
     'Mercurial', 'Objective-C', 'PHP', 'Python', 'Ruby', 'SQL',
-    'Shell Script', 'Source', 'Subversion', 'TODO', 'TextMate', 'XML',
+    'Shell Script', 'Subversion', 'TODO', 'TextMate', 'XML',
   ]
 
   Source = Struct.new(:bundle, :label, :code, :shebang)

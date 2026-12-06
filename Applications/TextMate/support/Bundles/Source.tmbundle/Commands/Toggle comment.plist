@@ -5,7 +5,7 @@
 	<key>beforeRunningCommand</key>
 	<string>nop</string>
 	<key>command</key>
-	<string>#!/usr/bin/env ruby18
+	<string>#!/usr/bin/env tmruby
 
 # by James Edward Gray II &lt;james (at) grayproductions.net&gt;
 
@@ -42,6 +42,9 @@ end
 
 text    = STDIN.read
 default = nil  # the comment we will insert, if none are removed
+
+# TM_LINE_INDEX is a byte offset; strings are indexed by character
+line_index = text.byteslice(0, ENV["TM_LINE_INDEX"].to_i).length
 
 # maintain selection
 if ENV.has_key?("TM_SELECTED_TEXT")
@@ -82,7 +85,7 @@ var_suffixes.each do |suffix|
       else
         r = text.sub( /^(\s*)#{com[:esc_start]}(.*?)#{com[:esc_end]}(\s*)$/,
                       '\1\2\3' )
-        i = ENV["TM_LINE_INDEX"].to_i
+        i = line_index
         i = i &gt; text.index(/#{com[:esc_start]}/)            ?
             [[0, i - com[:start].length].max, r.length].min :
             [i, r.length].min
@@ -99,7 +102,7 @@ var_suffixes.each do |suffix|
         exit
       else
         r = text.sub(regex, '\1\2\3')
-        i = ENV["TM_LINE_INDEX"].to_i
+        i = line_index
         i = i &gt; text.index(/#{com[:esc_start]}/)            ?
             [[0, i - com[:start].length].max, r.length].min :
             [i, r.length].min
@@ -112,7 +115,7 @@ var_suffixes.each do |suffix|
 end
 
 # none of our removals worked, so preform an insert (minding indent setting)
-text[ENV["TM_LINE_INDEX"].to_i, 0] = "\0" unless $selected or text.empty?
+text[line_index, 0] = "\0" unless $selected or text.empty?
 case default[:mode]
 when "line"  # apply comment line by line
   if text.empty?
@@ -144,7 +147,7 @@ when "block" # apply comment around selection
   elsif default[:no_indent]
     out default[:start], text, default[:end]
   else
-    lines = text.to_a
+    lines = text.lines
     if lines.empty?
       out default[:start], default[:end]
     else
