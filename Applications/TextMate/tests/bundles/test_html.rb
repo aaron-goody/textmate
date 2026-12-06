@@ -83,6 +83,34 @@ class TestHTML < Minitest::Test
     assert out.start_with?('<script type="text/javascript">')
   end
 
+  # Expected results are what PHP 8’s strip_tags() returns.
+  def test_strip_tags
+    strip = ->(html) { run_command('Strip HTML tags.plist', html) }
+    assert_equal 'Test paragraph. Other text', strip.('<p>Test paragraph.</p><!-- Comment --> <a href="#fragment">Other text</a>')
+    assert_equal "café\n", strip.("<!DOCTYPE html>\n<html lang=\"fr\"><body class='a>b'>café</body></html>\n".sub("\n<html", '<html'))
+    assert_equal 'if (a < b && c > d) x(); body{}', strip.('<script>if (a < b && c > d) x();</script> <style>body{}</style>')
+    assert_equal '1 < 2 > 0', strip.('1 < 2 > 0')
+    assert_equal 'xdone', strip.('x<?php echo "?>"; if (f()) { ?>done')
+    assert_equal 'ab', strip.('a<?xml version="1.0"?>b')
+    assert_equal 'ab', strip.('a<!-- <p> -- > -->b')
+    assert_equal 'ab', strip.('a<div title="<b>">b')
+    assert_equal 'ab', strip.('a<a <b>>b')
+    assert_equal 'a', strip.('a<b')
+    assert_equal 'é😀', strip.("é<br/>\0😀")
+  end
+
+  def test_strip_tags_allowed
+    code = item('Commands/Strip HTML tags.plist')['command']
+    assert_includes code, "ALLOWED = ''"
+    Dir.mktmpdir do |dir|
+      script = write_script(dir, 'strip', code.sub("ALLOWED = ''", "ALLOWED = '<p><a>'"))
+      env = { 'TM_SUPPORT_PATH' => BundleSupportTest::SUPPORT, 'TM_BUNDLED_RUBY' => RbConfig.ruby, 'PATH' => "#{BundleSupportTest::SUPPORT}/bin:#{ENV['PATH']}" }
+      out, err, status = Open3.capture3(env, script, stdin_data: '<p>Test paragraph.</p><!-- Comment --> <a href="#fragment">Other <b>text</b></a><P>x</P>< p>')
+      assert status.success?, err
+      assert_equal '<p>Test paragraph.</p> <a href="#fragment">Other text</a><P>x</P>< p>', out
+    end
+  end
+
   # ===============
   # = Tag helpers =
   # ===============

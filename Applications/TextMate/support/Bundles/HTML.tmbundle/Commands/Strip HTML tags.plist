@@ -5,12 +5,127 @@
 	<key>beforeRunningCommand</key>
 	<string>nop</string>
 	<key>command</key>
-	<string>## Strip HTML and PHP tags from the selected text
-php -r 'echo strip_tags( file_get_contents("/dev/stdin") );'
+	<string>#!/usr/bin/env tmruby
+# Strip HTML and PHP tags from the selected text, like PHP’s strip_tags():
+# tags, comments and PHP blocks go, everything else (including the contents
+# of &lt;script&gt; and &lt;style&gt;) stays.
 
-###  If you want to keep a particular tag, such as &lt;p&gt; comment the above line and uncomment the next line
-# php -r 'echo strip_tags( file_get_contents("/dev/stdin"), "&lt;p&gt;" );'
-### end</string>
+# To keep particular tags, list them here, e.g. ALLOWED = '&lt;p&gt;&lt;br&gt;'
+ALLOWED = ''
+
+def strip_tags (text, allowed = '')
+  allowed = allowed.downcase
+  out, tag = +'', +''
+  state, depth, in_q, lc, br, is_xml = 0, 0, nil, nil, 0, false
+  chars = text.chars
+  space = -&gt;(c) { c &amp;&amp; " \t\n\v\f\r".include?(c) }
+  prev = -&gt;(i, n) { i &gt;= n ? chars[i - n, n].join : nil }
+
+  i = 0
+  while i &lt; chars.size
+    c = chars[i]
+    case state
+    when 0 # text
+      case c
+      when "\0"
+      when '&lt;'
+        if space.(chars[i + 1]) &amp;&amp; allowed.empty?
+          out &lt;&lt; c
+        else
+          state, lc = 1, '&lt;'
+          tag = +'&lt;' unless allowed.empty?
+        end
+      when '&gt;'
+        if depth &gt; 0 then depth -= 1 else out &lt;&lt; c end
+      else
+        out &lt;&lt; c
+      end
+
+    when 1 # HTML tag
+      regular = false
+      case c
+      when "\0"
+      when '&lt;'
+        if in_q
+        elsif space.(chars[i + 1]) &amp;&amp; allowed.empty? then regular = true
+        else depth += 1
+        end
+      when '&gt;'
+        if depth &gt; 0 then depth -= 1
+        elsif in_q
+        elsif is_xml &amp;&amp; chars[i - 1] == '-'
+        else
+          lc, in_q, state, is_xml = '&gt;', nil, 0, false
+          unless allowed.empty?
+            tag &lt;&lt; '&gt;'
+            name = tag[%r{\A&lt;/?\s*([^\s/&gt;]*)}, 1].to_s.downcase
+            out &lt;&lt; tag if allowed.include?("&lt;#{name}&gt;")
+            tag = +''
+          end
+        end
+      when '"', "'"
+        in_q = in_q ? nil : c if i &gt; 0 &amp;&amp; (!in_q || c == in_q)
+        regular = true
+      when '!'
+        if chars[i - 1] == '&lt;' then state, lc = 3, c else regular = true end
+      when '?'
+        if chars[i - 1] == '&lt;' then state, br = 2, 0 else regular = true end
+      else
+        regular = true
+      end
+      tag &lt;&lt; c if regular &amp;&amp; !allowed.empty?
+
+    when 2 # PHP
+      case c
+      when '('
+        lc, br = '(', br + 1 unless lc == '"' || lc == "'"
+      when ')'
+        lc, br = ')', br - 1 unless lc == '"' || lc == "'"
+      when '&gt;'
+        if depth &gt; 0 then depth -= 1
+        elsif in_q
+        elsif br == 0 &amp;&amp; lc != '"' &amp;&amp; chars[i - 1] == '?'
+          in_q, state, tag = nil, 0, +''
+        end
+      when '"', "'"
+        if i &gt; 0 &amp;&amp; chars[i - 1] != '\\'
+          if lc == c then lc = nil elsif lc != '\\' then lc = c end
+        end
+        in_q = in_q ? nil : c if i &gt; 0 &amp;&amp; (!in_q || c == in_q)
+      when 'l', 'L'
+        # “&lt;?xml” is not PHP: back to an HTML tag
+        if i &gt; 4 &amp;&amp; prev.(i, 4).match?(/\A&lt;\?xm\z/i)
+          state, is_xml = 1, true
+        end
+      end
+
+    when 3 # “&lt;!”: doctype, comment, or other declaration
+      case c
+      when '&gt;'
+        if depth &gt; 0 then depth -= 1
+        elsif in_q
+        else in_q, state, tag = nil, 0, +''
+        end
+      when '"', "'"
+        in_q = in_q ? nil : c if i &gt; 0 &amp;&amp; chars[i - 1] != '\\' &amp;&amp; (!in_q || c == in_q)
+      when '-'
+        state = 4 if prev.(i, 2) == '!-'
+      when 'E', 'e'
+        state = 1 if i &gt; 6 &amp;&amp; prev.(i, 6).match?(/\Adoctyp\z/i)
+      end
+
+    when 4 # comment
+      if c == '&gt;' &amp;&amp; !in_q &amp;&amp; prev.(i, 2) == '--'
+        in_q, state, tag = nil, 0, +''
+      end
+    end
+    i += 1
+  end
+  out
+end
+
+print strip_tags($stdin.read, ALLOWED)
+</string>
 	<key>fallbackInput</key>
 	<string>document</string>
 	<key>input</key>
