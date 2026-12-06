@@ -31,6 +31,7 @@ $TM_HG addremove
 			<array>
 				<string>/opt/local/bin/hg</string>
 				<string>/usr/local/bin/hg</string>
+				<string>/opt/homebrew/bin/hg</string>
 			</array>
 			<key>variable</key>
 			<string>TM_HG</string>

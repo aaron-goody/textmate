@@ -33,6 +33,7 @@ fi
 			<key>locations</key>
 			<array>
 				<string>/usr/local/bin/clang-format</string>
+				<string>/opt/homebrew/bin/clang-format</string>
 			</array>
 			<key>moreInfoURL</key>
 			<string>http://clang.llvm.org/docs/ClangFormat.html</string>

@@ -39,6 +39,7 @@ STDOUT &lt;&lt; "fixup! ${1|#{choices.join ','}|}"
 				<string>/usr/local/git/bin/git</string>
 				<string>/opt/local/bin/git</string>
 				<string>/usr/local/bin/git</string>
+				<string>/opt/homebrew/bin/git</string>
 			</array>
 			<key>variable</key>
 			<string>TM_GIT</string>

@@ -27,6 +27,7 @@ ApacheCTL.new.start</string>
 			<array>
 				<string>/opt/local/bin/apachectl</string>
 				<string>/usr/local/bin/apachectl</string>
+				<string>/opt/homebrew/bin/apachectl</string>
 			</array>
 			<key>variable</key>
 			<string>TM_APACHECTL</string>

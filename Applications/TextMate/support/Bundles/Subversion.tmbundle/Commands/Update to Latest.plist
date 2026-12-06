@@ -35,6 +35,7 @@ fi</string>
 			<array>
 				<string>/opt/local/bin/svn</string>
 				<string>/usr/local/bin/svn</string>
+				<string>/opt/homebrew/bin/svn</string>
 			</array>
 			<key>variable</key>
 			<string>TM_SVN</string>

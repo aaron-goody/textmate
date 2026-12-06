@@ -30,6 +30,7 @@ ${TM_PHP_CS_FIXER:-php-cs-fixer} fix -n $TM_PHP_CS_FIXER_OPTIONS "$TM_FILEPATH"|
 			<key>locations</key>
 			<array>
 				<string>/usr/local/bin/php-cs-fixer</string>
+				<string>/opt/homebrew/bin/php-cs-fixer</string>
 			</array>
 			<key>variable</key>
 			<string>TM_PHP_CS_FIXER</string>

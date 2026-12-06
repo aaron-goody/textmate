@@ -39,6 +39,7 @@ RuboCop.reformat
 			<key>locations</key>
 			<array>
 				<string>/usr/local/bin/rubocop</string>
+				<string>/opt/homebrew/bin/rubocop</string>
 				<string>$HOME/.rbenv/shims/rubocop</string>
 				<string>$HOME/.rvm/scripts/rvm</string>
 			</array>

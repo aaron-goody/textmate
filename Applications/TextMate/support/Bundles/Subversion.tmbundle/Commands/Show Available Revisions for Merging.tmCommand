@@ -79,6 +79,7 @@ END`
 			<array>
 				<string>/opt/local/bin/svn</string>
 				<string>/usr/local/bin/svn</string>
+				<string>/opt/homebrew/bin/svn</string>
 			</array>
 			<key>variable</key>
 			<string>TM_SVN</string>
@@ -90,6 +91,7 @@ END`
 			<array>
 				<string>/opt/local/bin/svnmerge</string>
 				<string>/usr/local/bin/svnmerge</string>
+				<string>/opt/homebrew/bin/svnmerge</string>
 			</array>
 			<key>variable</key>
 			<string>TM_SVNMERGE</string>
