@@ -18,7 +18,7 @@ class TestHelpCommands < Minitest::Test
     'Python.tmbundle/Commands/Help.tmCommand'                       => [ '<h2>Which Python is used</h2>' ],
     'Ruby.tmbundle/Commands/Help.tmCommand'                         => [ "</ol>\n<p>“Reformat Document” prefers" ],
     'SQL.tmbundle/Commands/Help.tmCommand'                          => [ "Table of Contents" ],
-    'Subversion.tmbundle/Commands/Help.plist'                       => [ "show you dates.<br />" ],
+    'Subversion.tmbundle/Commands/Help.plist'                       => [ "Table of Contents", '<h2><a id=\'sect_2.3\'' ],
     'TODO.tmbundle/Commands/Help.tmCommand'                         => [ "Table of Contents" ],
   }
 
