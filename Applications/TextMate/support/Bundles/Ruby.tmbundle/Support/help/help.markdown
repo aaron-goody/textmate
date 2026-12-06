@@ -21,7 +21,7 @@ Which version of [RuboCop][] “Reformat Document” uses depends on your enviro
    - `$HOME/.rbenv/shims/rubocop`
    - or the locations in your `PATH`.
 
- “Reformat Document” prefers [RVM][] install locations of `rubocop` for all of the applicable options above.
+“Reformat Document” prefers [RVM][] install locations of `rubocop` for all of the applicable options above.
 
 [Bundler]: https://bundler.io
 [RVM]: https://rvm.io

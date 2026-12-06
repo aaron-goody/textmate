@@ -139,7 +139,7 @@ These shell variables allow you to tweak the behavior of the certain commands if
 
 *	&lt;a name="tm_svn_date_format"&gt;`$TM_SVN_DATE_FORMAT`&lt;/a&gt; (default: not set&amp;mdash;no changes, just show what SVN shows)
 	
-	A date format string that allows you to tweak the format in which Blame, Log and Info show you dates.	 
+	A date format string that allows you to tweak the format in which Blame, Log and Info show you dates.\
 	See [strftime(3)](http://developer.apple.com/documentation/Darwin/Reference/ManPages/man3/strftime.3.html "man page for strftime(3)") for what you can enter here.
 
 ## Blame, Info, and Log Options
