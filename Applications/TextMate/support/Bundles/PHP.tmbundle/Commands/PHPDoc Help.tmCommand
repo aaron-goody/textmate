@@ -8,19 +8,19 @@
 	<string>. "$TM_SUPPORT_PATH/lib/webpreview.sh"
 html_header PHPDoc
 
-Markdown.pl &lt;&lt;'EOF'
+"$TM_SUPPORT_PATH/bin/markdown_to_html" &lt;&lt;'EOF'
 
 # Snippets
 
 This bundle contains snippets for use with [PHPDoc](http://phpdoc.org/).
 
- * `doc_c ` — Class
- * `doc_d ` — Define inline constant
- * `doc_f ` — Function
- * `doc_h ` — Document header
- * `doc_i ` — Interface class
- * `doc_s ` — Abstract function signature
- * `doc_v ` — Class variable
+ * `doc_c` — Class
+ * `doc_d` — Define inline constant
+ * `doc_f` — Function
+ * `doc_h` — Document header
+ * `doc_i` — Interface class
+ * `doc_s` — Abstract function signature
+ * `doc_v` — Class variable
 
 There is also a command used for adding documentation to existing entities – move the caret before a class/interface, function, define or variable and use `doc⇥`.
 
