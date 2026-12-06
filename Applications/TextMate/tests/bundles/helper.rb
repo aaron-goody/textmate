@@ -14,10 +14,8 @@ module BundlesTest
   # Bundles vendored from upstream that have not been ported to Ruby 4 yet:
   # their checks are skipped. Remove a bundle once it passes.
   PENDING = [
-    'C', 'CSS', 'Git', 'HTML',
-    'JSON', 'JavaScript', 'Mail', 'Make', 'Markdown',
-    'Mercurial', 'Objective-C', 'PHP', 'Python', 'Ruby', 'SQL',
-    'Shell Script', 'Subversion', 'TextMate', 'XML',
+    'Git', 'HTML', 'Mail', 'Markdown', 'Mercurial', 'PHP', 'Ruby', 'SQL',
+    'Shell Script', 'Subversion', 'TextMate',
   ]
 
   Source = Struct.new(:bundle, :label, :code, :shebang)
