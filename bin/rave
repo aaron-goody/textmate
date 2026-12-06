@@ -1019,7 +1019,7 @@ module Target
                 if File.directory?(file)
                   queue << [
                     File.join(dest, File.basename(file)),
-                    Dir.entries(file).reject { |path| path =~ /^\./ }.map { |entry| File.join(file, entry) }
+                    Dir.entries(file).reject { |path| path =~ /^\.|\A__pycache__\z|\.py[co]\z/ }.map { |entry| File.join(file, entry) }
                   ]
                 else
                   assets << [ file, File.join(dest, File.basename(file)).gsub(%r{(^|\G|(?<=/))\./|/\.$}, ''), [] ]
