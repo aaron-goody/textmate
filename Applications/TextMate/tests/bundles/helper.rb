@@ -15,7 +15,7 @@ module BundlesTest
   # their checks are skipped. Remove a bundle once it passes.
   PENDING = [
     'Apache', 'Bundle Development', 'C', 'CSS', 'Git', 'HTML',
-    'Hyperlink Helper', 'JSON', 'JavaScript', 'Mail', 'Make', 'Markdown',
+    'JSON', 'JavaScript', 'Mail', 'Make', 'Markdown',
     'Mercurial', 'Objective-C', 'PHP', 'Python', 'Ruby', 'SQL',
     'Shell Script', 'Source', 'Subversion', 'TODO', 'Text', 'TextMate', 'XML',
   ]

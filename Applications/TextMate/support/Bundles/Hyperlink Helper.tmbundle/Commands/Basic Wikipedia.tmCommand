@@ -5,21 +5,22 @@
 	<key>beforeRunningCommand</key>
 	<string>nop</string>
 	<key>command</key>
-	<string>#!/usr/bin/env ruby18
+	<string>#!/usr/bin/env tmruby
 require "#{ENV['TM_SUPPORT_PATH']}/lib/progress.rb"
 require "#{ENV['TM_SUPPORT_PATH']}/lib/exit_codes.rb"
+require "#{ENV['TM_SUPPORT_PATH']}/lib/escape.rb"
 require 'open-uri'
 require 'erb'
 
 
 def getWikiDef(input)
   TextMate.call_with_progress(:title =&gt; "Contacting Wikipedia", :message =&gt; "Looking for definition of #{input}") do
-  	response = open("https://en.wikipedia.org/wiki/Special:Search?search=#{input}",
+  	response = URI.open("https://en.wikipedia.org/wiki/Special:Search?search=#{ERB::Util.url_encode(input)}",
   	    "User-Agent" =&gt; "Mozilla/5.0 (Windows; U; Windows NT 5.1; en-US; rv:1.8.0.1) Gecko/20060111 Firefox/1.5.0.1",
   	    "Referer" =&gt; "http://www.ruby-lang.org/") {|f| $response = f }
   	url = response.base_uri
   	# borrowed from iamrice.org
-  	fp = open(url)
+  	fp = URI.open(url)
   	title = "Wikipedia Entry: " + fp.read.match(/&lt;title&gt;([^&lt;&gt;]*)&lt;\/title&gt;/i).to_a[1]
   	if title.include? "Search"
   	   TextMate.exit_show_tool_tip "No definition found"

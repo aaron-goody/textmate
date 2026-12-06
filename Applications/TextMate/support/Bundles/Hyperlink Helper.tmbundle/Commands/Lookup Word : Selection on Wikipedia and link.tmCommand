@@ -7,11 +7,12 @@
 	<key>bundleUUID</key>
 	<string>1BF76350-AB8F-4FC8-9512-1129CEEE0A3E</string>
 	<key>command</key>
-	<string>#!/usr/bin/env ruby18
+	<string>#!/usr/bin/env tmruby
 require "#{ENV['TM_SUPPORT_PATH']}/lib/progress.rb"
 require "#{ENV['TM_SUPPORT_PATH']}/lib/exit_codes.rb"
 require "#{ENV['TM_SUPPORT_PATH']}/lib/ui.rb"
-require 'cgi'
+require "#{ENV['TM_SUPPORT_PATH']}/lib/escape.rb"
+require 'cgi/escape'
 require 'open-uri'
 require 'erb'
 require 'rexml/document'
@@ -25,7 +26,7 @@ end # select_link
 
 def getWikiEntries(phrase)
   res = []
-  response = open("https://en.wikipedia.org/w/api.php?format=xml&amp;action=opensearch&amp;search=#{CGI.escape(phrase)}", "User-Agent" =&gt; "TextMate 2.0")
+  response = URI.open("https://en.wikipedia.org/w/api.php?format=xml&amp;action=opensearch&amp;search=#{CGI.escape(phrase)}", "User-Agent" =&gt; "TextMate 2.0")
   doc = REXML::Document.new(response.read)
 
   doc.elements.each('SearchSuggestion/Section/Item') do |item|

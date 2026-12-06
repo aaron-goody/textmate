@@ -5,7 +5,7 @@
 	<key>beforeRunningCommand</key>
 	<string>nop</string>
 	<key>command</key>
-	<string>#!/usr/bin/env ruby20
+	<string>#!/usr/bin/env tmruby
 
 require ENV['TM_SUPPORT_PATH'] + '/lib/escape.rb'
 require 'erb'
@@ -43,7 +43,7 @@ title = nil
 if url =~ /^https?:\/\// and url != 'http://example.com/'
   begin
     Timeout.timeout(4) do
-      fp = open(url) rescue nil
+      fp = URI.open(url) rescue nil
       title = fp.read.match(/&lt;title&gt;([^&lt;&gt;]*)&lt;\/title&gt;/i).to_a[1].strip rescue nil
     end
   rescue Timeout::Error
