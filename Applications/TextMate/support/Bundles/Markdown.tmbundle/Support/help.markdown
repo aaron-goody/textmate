@@ -130,3 +130,49 @@ End a line with two or more spaces:
 
 	Roses are red,   
 	Violets are blue.
+
+Or with a backslash:
+
+	Roses are red,\
+	Violets are blue.
+
+
+## Fenced Code Blocks ##
+
+Three or more backticks or tildes, optionally followed by the language:
+
+	```ruby
+	puts "Hello"
+	```
+
+
+## Tables ##
+
+Pipes separate the cells, colons in the line below the header align the column:
+
+	| Item  | Price |
+	|:------|------:|
+	| Apple |  1.20 |
+	| Pear  |  0.90 |
+
+
+## Strikethrough, Task Lists and Links ##
+
+	~~deleted text~~
+
+	- [x] done
+	- [ ] to do
+
+	URLs like https://example.com become links.
+
+
+## Footnotes ##
+
+	Text with a footnote.[^1]
+
+	[^1]: The footnote.
+
+
+## Flavor ##
+
+Show Preview and Convert to HTML render [CommonMark](https://commonmark.org) with GitHub’s extensions (cmark-gfm). Set `TM_MARKDOWN` to use another processor, e.g. `multimarkdown`.
