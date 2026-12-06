@@ -77,7 +77,7 @@ class ApacheCTL
         params[ "toggleTitle"  ] = "Add to Keychain"
 
         return_plist = %x{#{TM_DIALOG} -cmp #{e_sh params.to_plist} #{e_sh(BUNDLE_SUPPORT+"/nibs/RequestSecureStringKeychain.nib")}}
-        return_hash = OSX::PropertyList::load(return_plist)
+        OSX::PropertyList::load(return_plist)
 
     end
     
