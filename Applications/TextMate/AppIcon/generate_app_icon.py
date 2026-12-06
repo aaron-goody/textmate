@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Generate AppIcon.icon, TextMate’s app icon (an Icon Composer document).
 
-The icon is a purple African daisy that fills the whole rounded square, drawn
-as three SVG layers so Liquid Glass gives them depth: back petals, front
+The icon is a purple African daisy whose petals form a rounded square: each
+petal’s length depends on its angle so its tip lands on a superellipse just
+inside the icon’s edge. It is drawn as three SVG layers so Liquid Glass gives them depth: back petals, front
 petals (with the dark throat) and the seed head, each with a dark mode
 variant, on a light or dark background.
 
@@ -69,9 +70,19 @@ def veins (length, width, count=3):
 		paths.append(f'M {t*4:.1f} {-length*0.12:.1f} Q {x_end*0.9:.1f} {-length*0.5:.1f} {x_end:.1f} {-length*0.86:.1f}')
 	return paths
 
-def ring (pal, kind, count, length, width, offset_deg, jitter, seed):
+SQUIRCLE_N = 4  # exponent of the superellipse the petal tips follow (concentric with the icon’s rounded square)
+
+def squircle_radius (angle_deg, half_size):
+	"""Distance from the center to the superellipse |x|^n + |y|^n = half_size^n at the given angle."""
+	a = math.radians(angle_deg)
+	n = SQUIRCLE_N
+	return half_size / (abs(math.cos(a)) ** n + abs(math.sin(a)) ** n) ** (1 / n)
+
+def ring (pal, kind, count, half_size, width, offset_deg, jitter, seed):
+	"""Petals whose tips lie on a superellipse with the given half size; corner petals are longer and a bit wider."""
 	rnd = random.Random(seed)
 	base, mid, tip = pal[kind]
+	length = half_size  # gradients are laid out for the shortest petal; longer ones keep the tip color
 	out = [f'<defs><linearGradient id="{kind}" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="{-length:.0f}">'
 	       f'<stop offset="0" stop-color="{base}"/><stop offset="0.45" stop-color="{mid}"/><stop offset="1" stop-color="{tip}"/>'
 	       f'</linearGradient>'
@@ -81,8 +92,8 @@ def ring (pal, kind, count, length, width, offset_deg, jitter, seed):
 	       f'</linearGradient></defs>']
 	for i in range(count):
 		angle = offset_deg + i * 360 / count + rnd.uniform(-jitter, jitter)
-		L = length * rnd.uniform(0.95, 1.04)
-		W = width * rnd.uniform(0.93, 1.05)
+		L = squircle_radius(angle, half_size) * rnd.uniform(0.985, 1.0)
+		W = width * (L / half_size) ** 0.8 * rnd.uniform(0.95, 1.04)
 		d = petal_path(L, W)
 		out.append(f'<g transform="translate({C} {C}) rotate({angle:.2f})">')
 		out.append(f'<path d="{d}" fill="url(#{kind})" stroke="{pal["edge"]}" stroke-opacity="0.35" stroke-width="2"/>')
@@ -132,8 +143,8 @@ os.makedirs(os.path.join(OUT, 'Assets'), exist_ok=True)
 for name, pal in PALETTES.items():
 	suffix = '' if name == 'light' else '-dark'
 	files = {
-		f'back{suffix}.svg':  svg(ring(pal, 'back', 15, 650, 140, 360 / 30, 2.5, 1)),
-		f'front{suffix}.svg': svg(ring(pal, 'front', 15, 560, 122, 0, 2.0, 2) + throat(pal)),
+		f'back{suffix}.svg':  svg(ring(pal, 'back', 20, 482, 128, 360 / 40, 1.0, 1)),
+		f'front{suffix}.svg': svg(ring(pal, 'front', 20, 446, 120, 0, 1.0, 2) + throat(pal)),
 		f'disc{suffix}.svg':  disc(pal),
 	}
 	for fname, content in files.items():
