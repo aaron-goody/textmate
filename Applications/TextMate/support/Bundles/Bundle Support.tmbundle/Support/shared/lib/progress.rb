@@ -52,7 +52,7 @@ module TextMate
  #       end
 
         # invoke ui waiting in a second process
-        ui_process = fork do
+        fork do
           begin
             dialog.wait_for_input do |params|
               # tell the main process to run the cancel_proc

@@ -347,9 +347,9 @@ class TextmateCompletionsPlist
 end
 
 class TextmateCompletionsText
-  attr :raw, true
-  attr :scope, true
-  attr :choices, true
+  attr_accessor :raw
+  attr_accessor :scope
+  attr_accessor :choices
   
   def initialize(path,options={})
     return false unless path
@@ -438,15 +438,15 @@ def arrayify(anything)
 end
 
 TextmateCompletionsParser::PARSERS[:css] = {
-  :select =>[%r/^([#\.][a-z][-_\w\d]*)\b.*/i, #Ids and Classes
+  :select =>[%r/^([#\.][a-z][-\w]*)\b.*/i, #Ids and Classes
              %r/.*(?:id="(.*?)"|id='(.*?)').*/ #IDs in HTML
             ], 
   :filter =>[%r/^#([0-9a-f]{6}|[0-9a-f]{3})/,
              %r/^..*#.*$/
             ],
   :sort       => true,
-  :split      => /[,;\n\s{}]|(\/\*|\*\/)/,
-  :characters => /[-_:#\.\w]+$|\.$/
+  :split      => /[,;\s{}]|(\/\*|\*\/)/,
+  :characters => /[-:#.\w]+$|\.$/
 }
 
 TextmateCompletionsParser::PARSERS[:css_values] = {
@@ -586,7 +586,7 @@ class TextmateCodeCompletionTest < Test::Unit::TestCase
   
   def test_extra_word_characters
     set_tm_vars({"TM_SELECTED_TEXT" => nil, "TM_CURRENT_LINE" => ".", "TM_COLUMN_NUMBER" => "2", "TM_INPUT_START_COLUMN" => "1"})
-    tcc = TextmateCodeCompletion.new(['.aaa'], %{.}, {:characters => /[-_:#\.\w]$/})
+    tcc = TextmateCodeCompletion.new(['.aaa'], %{.}, {:characters => /[-:#.\w]$/})
     assert_equal ".aaa$0", tcc.to_snippet  , $debug_codecompletion.inspect
     assert_equal 0, tcc.index              , $debug_codecompletion.inspect
     assert_equal '.aaa', tcc.choice        , $debug_codecompletion.inspect
@@ -676,7 +676,7 @@ class TextmateCodeCompletionTest < Test::Unit::TestCase
     set_tm_vars({"TM_SELECTED_TEXT" => nil, "TM_CURRENT_LINE" => "basic", "TM_COLUMN_NUMBER" => "6", "TM_INPUT_START_COLUMN" => "1"})
     ENV['TM_COMPLETIONS'] = 'basic,basic1'
     
-    text = TextmateCodeCompletion.go!
+    _text = TextmateCodeCompletion.go!
     assert_equal "basic$0", text
   end
   
@@ -685,7 +685,7 @@ class TextmateCodeCompletionTest < Test::Unit::TestCase
     ENV['TM_COMPLETIONS'] = 'basicbasic1'
     ENV['TM_COMPLETION_split'] = ''
     
-    text = TextmateCodeCompletion.go!
+    _text = TextmateCodeCompletion.go!
     assert_equal "basic$0", text
   end
   
@@ -704,7 +704,7 @@ class TextmateCodeCompletionTest < Test::Unit::TestCase
         );}}
     ENV['TM_COMPLETION_split'] = 'plist'
     
-    text = TextmateCodeCompletion.go!
+    _text = TextmateCodeCompletion.go!
     assert_equal "basic$0", text
   end
   
@@ -713,7 +713,7 @@ class TextmateCodeCompletionTest < Test::Unit::TestCase
     ENV['TM_COMPLETIONS'] = %{{ suggestions =( { title = "basic 'All this text should be removed'"; snippet = "basic"; } );}}
     ENV['TM_COMPLETION_split'] = 'plist'
     
-    text = TextmateCodeCompletion.go!
+    _text = TextmateCodeCompletion.go!
     # assert_equal "basic$0", text
     # Haven't implemented the code to make this pass yet :-!
   end

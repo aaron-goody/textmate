@@ -14,7 +14,7 @@
 # end
 
 require 'erb'
-require 'cgi'
+require 'cgi/escape' # CGI.escapeHTML etc. — callers may rely on this being loaded
 require "#{ENV['TM_SUPPORT_PATH']}/private/track_usage.rb"
 require "#{ENV['TM_SUPPORT_PATH']}/lib/escape.rb"
 
@@ -89,7 +89,10 @@ module TextMate
 
         support_path = ENV['TM_SUPPORT_PATH']
 
-        ERB.new(HTMLOUTPUT_TEMPLATE, 0, '%-').result(binding)
+        ERB.new(HTMLOUTPUT_TEMPLATE, trim_mode: '%-').result_with_hash(
+          window_title: window_title, page_title: page_title, sub_title: sub_title, html_head: html_head,
+          themes: themes, active_theme: active_theme, support_path: support_path
+        )
       end
 
       def footer
@@ -120,7 +123,7 @@ module TextMate
               res[:print] << { :name => name, :class => file, :path => "#{path}/#{file}" }
             end
 
-          end if File.exists? path
+          end if File.exist? path
         end
 
         res

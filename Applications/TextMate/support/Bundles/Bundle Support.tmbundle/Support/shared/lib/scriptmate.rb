@@ -6,7 +6,7 @@ require "#{ENV['TM_SUPPORT_PATH']}/lib/web_preview.rb"
 require "#{ENV['TM_SUPPORT_PATH']}/lib/io.rb"
 require "#{ENV['TM_SUPPORT_PATH']}/lib/tm/tempfile.rb"
 
-require 'cgi'
+require 'cgi/escape'
 require 'fcntl'
 
 $KCODE = 'u' if (RUBY_VERSION.to_f < 1.9)
@@ -29,7 +29,7 @@ def my_popen3(*cmd) # returns [stdin, stdout, strerr, pid]
     STDERR.reopen(pe[1])
 
     tm_interactive_input = "#{ENV['TM_SUPPORT_PATH']}/lib/tm_interactive_input.dylib"
-    if (File.exists? tm_interactive_input) 
+    if (File.exist? tm_interactive_input) 
       dil = ENV['DYLD_INSERT_LIBRARIES']
       ENV['DYLD_INSERT_LIBRARIES'] = (dil) ? "#{tm_interactive_input}:#{dil}" : tm_interactive_input unless (dil =~ /#{tm_interactive_input}/)
       ENV['DYLD_FORCE_FLAT_NAMESPACE'] = "1"
@@ -63,7 +63,7 @@ class UserCommand
     @cmd = cmd
   end
   def run
-    stdin, stdout, stderr, pid = my_popen3(@cmd)
+    _stdin, stdout, stderr, pid = my_popen3(@cmd)
     return stdout, stderr, nil, pid
   end
   def to_s
@@ -121,7 +121,6 @@ class CommandMate
             when :stack then
               unless @command.temp_file.nil?
                 str.gsub!(/(href=("|')(?:txmt:\/\/open\?(?:[a-z]+=[0-9]+)*?))(&url=.*)([a-z]+=[0-9]+)?(\2)/, '\1\2')
-                ext = @command.default_extension
                 str.gsub!(File.basename(@command.temp_file), "untitled")
               end
               @error << str
@@ -186,7 +185,7 @@ class UserScript
       ENV['TM_ERROR_FD'] = wr.to_i.to_s
       if @saved
         cmd = filter_cmd([executable, args, e_sh(@path), ARGV.to_a ].flatten) 
-        stdin, stdout, stderr, pid = my_popen3(cmd.join(" "))
+        _stdin, stdout, stderr, pid = my_popen3(cmd.join(" "))
         wr.close
         block.call(stdout, stderr, rd, pid)
       else
@@ -195,7 +194,7 @@ class UserScript
           @display_name = "untitled"
           @temp_file = f.path
           cmd = filter_cmd([executable, args, e_sh(f.path), ARGV.to_a ].flatten)
-          stdin, stdout, stderr, pid = my_popen3(cmd.join(" "))
+          _stdin, stdout, stderr, pid = my_popen3(cmd.join(" "))
           wr.close
           block.call(stdout, stderr, rd, pid)
         end

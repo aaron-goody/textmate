@@ -80,13 +80,13 @@ if $0 == __FILE__
   #TextMate::IO.blocksize = 1
 
   puts "1=== Line by Line"
-  stdin, stdout, stderr = Open3.popen3("echo 'foo\nbar'; echo 1>&2 bar; echo fud")
+  _stdin, stdout, stderr = Open3.popen3("echo 'foo\nbar'; echo 1>&2 bar; echo fud")
   TextMate::IO.exhaust(:out => stdout, :err => stderr) do |data, type|
     puts "#{type}: “#{data.rstrip}”"
   end
 
   puts "2---"
-  stdin, stdout, stderr = Open3.popen3('echo oof; echo 1>&2 rab; echo duf')
+  _stdin, stdout, stderr = Open3.popen3('echo oof; echo 1>&2 rab; echo duf')
   TextMate::IO.exhaust(:out => stdout, :err => stderr) do |data|
     puts "“#{data.rstrip}”"
   end
@@ -95,13 +95,13 @@ if $0 == __FILE__
   TextMate::IO.sync = true
 
   puts "3=== Streaming"  
-  stdin, stdout, stderr = Open3.popen3("echo 'foo\nbar'; echo 1>&2 bar; echo fud")
+  _stdin, stdout, stderr = Open3.popen3("echo 'foo\nbar'; echo 1>&2 bar; echo fud")
   TextMate::IO.exhaust(:out => stdout, :err => stderr) do |data, type|
     puts "#{type}: “#{data.rstrip}”"
   end
 
   puts "4---"
-  stdin, stdout, stderr = Open3.popen3('echo oof; echo 1>&2 rab; echo duf')
+  _stdin, stdout, stderr = Open3.popen3('echo oof; echo 1>&2 rab; echo duf')
   TextMate::IO.exhaust(:out => stdout, :err => stderr) do |data|
     puts "“#{data.rstrip}”"
   end
