@@ -13,7 +13,7 @@ html_header "Subversion Help" "Subversion"
 
 "$TM_SUPPORT_PATH/lib/markdown_to_help.rb" &lt;&lt;'EOF'
 
-This document describes the commands of the TextMate Subversion bundle and how you can fine-tune their behavior. For general Subversion help and tutorial, you should read the [Subversion book](http://svnbook.red-bean.com/ "Version Control with Subversion").
+This document describes the commands of the TextMate Subversion bundle and how you can fine-tune their behavior. For general Subversion help and tutorial, you should read the [Subversion book](https://svnbook.red-bean.com/ "Version Control with Subversion").
 
 # Command Reference
 

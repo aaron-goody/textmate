@@ -7,7 +7,7 @@
 	<key>contactName</key>
 	<string>Chris Thomas</string>
 	<key>description</key>
-	<string>Provides a nice interface to a multitude of &lt;a href="http://subversion.tigris.org/"&gt;Subversion&lt;/a&gt; commands.</string>
+	<string>Provides a nice interface to a multitude of &lt;a href="https://subversion.apache.org/"&gt;Subversion&lt;/a&gt; commands.</string>
 	<key>mainMenu</key>
 	<dict>
 		<key>items</key>

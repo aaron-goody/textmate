@@ -649,6 +649,12 @@ class TestSubversion < Minitest::Test
     assert_empty uuids - listed, 'commands missing from the menu'
   end
 
+  def test_no_dead_links
+    text = File.read(File.join(BUNDLE, 'info.plist')) + File.read(File.join(BUNDLE, 'Commands', 'Help.plist'))
+    refute_match(/tigris\.org|orcaware|ssel\.vub|developer\.apple\.com/, text)
+    assert_includes text, 'https://subversion.apache.org/'
+  end
+
   def test_no_svnmerge
     # svnmerge.py (Python 2) is dead; Subversion has tracked merges itself since 1.5.
     Dir.glob(File.join(BUNDLE, '**', '*')).select { |path| File.file?(path) }.each do |path|
