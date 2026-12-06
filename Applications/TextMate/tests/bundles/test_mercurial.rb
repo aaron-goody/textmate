@@ -474,6 +474,31 @@ class TestMercurial < Minitest::Test
     refute File.exist?(File.join(@dir, 'hg.args'))
   end
 
+  def test_commands_parsing_output_use_plain_hg
+    File.write(File.join(@dir, 'annotate.txt'), ANNOTATE)
+    fake('hg', <<~SH)
+      #!/bin/sh
+      echo "$1 HGPLAIN=$HGPLAIN" >> "#{@dir}/hg.log"
+      case "$1" in
+        status)   printf 'M file.txt\\n' ;;
+        annotate) cat "#{@dir}/annotate.txt" ;;
+        log)      cat "#{@dir}/log.txt" ;;
+        commit)   echo "committed" ;;
+      esac
+    SH
+    out, err, status = run_command('Status', extra: { 'CommitWindow' => nil })
+    assert status.success?, err
+    assert_includes out, '>file.txt</a>'
+    out, err, status = run_command('Annotate', extra: { 'TM_LINE_NUMBER' => '1', 'TM_TAB_SIZE' => '4' })
+    assert status.success?, err
+    assert_includes out, '&lt;second> &amp; line'
+    out, err, status = run_command('Commit', extra: { 'TM_SCM_COMMIT_WINDOW' => File.join(@bin, 'commit_window') })
+    assert status.success?, err
+    assert_includes out, 'committed'
+    assert_equal %w[ annotate commit log status ], hg_calls.map { |call| call.split.first }.uniq.sort
+    assert_equal [ 'HGPLAIN=1' ], hg_calls.map { |call| call.split.last }.uniq
+  end
+
   def test_undo_asks_first
     fake('hg', "#!/bin/sh\necho \"$*\" >> \"#{@dir}/hg.log\"\ncase \"$2\" in --dry-run) echo 'repository tip rolled back to revision 2 (undo pull)';; *) echo 'rolled back';; esac\n")
     out, err, status = run_command('Undo', extra: { 'HG_TEST_ALERT_BUTTON' => '1' }) # Cancel

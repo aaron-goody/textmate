@@ -7,6 +7,9 @@
 	<key>command</key>
 	<string>#!/usr/bin/env bash
 
+# the output is parsed: no aliases, [defaults] or translations from the user’s hgrc
+export HGPLAIN=1
+
 "$TM_HG" annotate -nud "$TM_FILEPATH" 2&gt;&amp;1 \
 |tmruby -- "${TM_BUNDLE_SUPPORT}/format_annotate.rb"</string>
 	<key>input</key>
