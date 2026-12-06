@@ -1,3 +1,5 @@
+# coding: ascii-8bit
+# frozen_string_literal: false
 #
 # Author:: Michael Neumann
 # Copyright:: (c) 2005 by Michael Neumann
@@ -52,7 +54,7 @@ class Connection
 
       when AuthentificationOk
       when ErrorResponse
-        raise msg.field_values.join("\t")
+        raise msg.field_values.join("\t").force_encoding('UTF-8')
       when NoticeResponse
         @notice_processor.call(msg) if @notice_processor
       when ParameterStatus
@@ -92,13 +94,13 @@ class Connection
       msg = Message.read(@conn)
       case msg
       when DataRow
-        result.rows << msg.columns
+        result.rows << msg.columns.map { |col| col && col.force_encoding('UTF-8') }
       when CommandComplete
         result.cmd_tag = msg.cmd_tag
       when ReadyForQuery
         break
       when RowDescription
-        result.fields = msg.fields
+        result.fields = msg.fields.each { |field| field.name.force_encoding('UTF-8') }
       when CopyInResponse
       when CopyOutResponse
       when EmptyQueryResponse
@@ -112,7 +114,7 @@ class Connection
       end
     end
 
-    raise errors.map{|e| e.field_values.join("\t") }.join("\n") unless errors.empty?
+    raise errors.map{|e| e.field_values.join("\t") }.join("\n").force_encoding('UTF-8') unless errors.empty?
 
     result
   end

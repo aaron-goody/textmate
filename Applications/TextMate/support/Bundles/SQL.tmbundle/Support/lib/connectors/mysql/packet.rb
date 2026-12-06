@@ -1,4 +1,5 @@
 # coding: ascii-8bit
+# frozen_string_literal: false
 class Mysql
   class Packet
     # convert Numeric to LengthCodedBinary

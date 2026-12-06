@@ -1,4 +1,5 @@
 # coding: ascii-8bit
+# frozen_string_literal: false
 # Copyright (C) 2008-2012 TOMITA Masahiro
 # mailto:tommy@tmtm.org
 
@@ -900,7 +901,7 @@ class Mysql
       row.zip(@bind_result).map do |col, type|
         if col.nil?
           nil
-        elsif [Numeric, Integer, Fixnum].include? type
+        elsif [Numeric, Integer].include? type
           col.to_i
         elsif type == String
           col.to_s
@@ -946,14 +947,14 @@ class Mysql
     end
 
     # Set retrieve type of value
-    # @param [Numeric / Fixnum / Integer / Float / String / Mysql::Time / nil] args value type
+    # @param [Numeric / Integer / Float / String / Mysql::Time / nil] args value type
     # @return [Mysql::Stmt] self
     def bind_result(*args)
       if @fields.length != args.length
         raise ClientError, "bind_result: result value count(#{@fields.length}) != number of argument(#{args.length})"
       end
       args.each do |a|
-        raise TypeError unless [Numeric, Fixnum, Integer, Float, String, Mysql::Time, nil].include? a
+        raise TypeError unless [Numeric, Integer, Float, String, Mysql::Time, nil].include? a
       end
       @bind_result = args
       self

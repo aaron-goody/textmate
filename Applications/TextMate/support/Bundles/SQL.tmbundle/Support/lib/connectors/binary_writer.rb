@@ -1,3 +1,5 @@
+# coding: ascii-8bit
+# frozen_string_literal: false
 require 'byteorder'
 
 module BinaryWriterMixin

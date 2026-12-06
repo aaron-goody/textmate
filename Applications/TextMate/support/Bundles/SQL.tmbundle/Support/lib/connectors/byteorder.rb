@@ -1,3 +1,5 @@
+# coding: ascii-8bit
+# frozen_string_literal: false
 module ByteOrder 
   Native = :Native
   BigEndian = Big = Network = :BigEndian

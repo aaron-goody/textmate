@@ -1,4 +1,5 @@
 # coding: ascii-8bit
+# frozen_string_literal: false
 # Copyright (C) 2008-2012 TOMITA Masahiro
 # mailto:tommy@tmtm.org
 

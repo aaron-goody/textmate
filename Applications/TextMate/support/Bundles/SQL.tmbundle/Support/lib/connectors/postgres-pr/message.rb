@@ -1,3 +1,5 @@
+# coding: ascii-8bit
+# frozen_string_literal: false
 #
 # Author:: Michael Neumann
 # Copyright:: (c) 2005 by Michael Neumann
@@ -5,7 +7,6 @@
 # 
 
 require 'buffer'
-require 'readbytes'
 
 module PostgresPR
 
@@ -19,6 +20,7 @@ class Message
   MsgTypeMap = Hash.new { UnknownMessageType }
 
   def self.register_message_type(type)
+    type = type.ord if type.is_a?(String) # ?R is a String since Ruby 1.9
     raise ArgumentError if type < 0 or type > 255
     raise "duplicate message type registration" if MsgTypeMap.has_key? type
 
@@ -29,8 +31,8 @@ class Message
   end
 
   def self.read(stream, startup=false)
-    type = stream.readbytes(1).unpack('C').first unless startup
-    length = stream.readbytes(4).unpack('N').first  # FIXME: length should be signed, not unsigned
+    type = readbytes(stream, 1).unpack('C').first unless startup
+    length = readbytes(stream, 4).unpack('N').first  # FIXME: length should be signed, not unsigned
 
     raise ParseError unless length >= 4
 
@@ -41,6 +43,14 @@ class Message
     buffer.copy_from_stream(stream, length-4)
     
     (startup ? StartupMessage : MsgTypeMap[type]).create(buffer)
+  end
+
+  # IO#readbytes (readbytes.rb) was removed in Ruby 1.9.
+  def self.readbytes(stream, n)
+    str = stream.read(n)
+    raise EOFError, "end of file reached" if str.nil?
+    raise ParseError, "data truncated" if str.bytesize < n
+    str
   end
 
   def self.create(buffer)
@@ -154,7 +164,7 @@ module SaltedAuthentificationMixin
   end
 
   def dump
-    raise DumpError unless @salt.size == self.salt_size
+    raise DumpError unless @salt.bytesize == self.salt_size
 
     message__dump(4 + self.salt_size) do |buffer|
       buffer.write_int32_network(self.auth_type)
@@ -191,7 +201,7 @@ class PasswordMessage < Message
   fields :password
 
   def dump
-    super(@password.size + 1) do |buffer|
+    super(@password.bytesize + 1) do |buffer|
       buffer.write_cstring(@password)
     end
   end
@@ -208,7 +218,7 @@ class ParameterStatus < Message
   fields :key, :value
 
   def dump
-    super(@key.size + 1 + @value.size + 1) do |buffer|
+    super(@key.bytesize + 1 + @value.bytesize + 1) do |buffer|
       buffer.write_cstring(@key)
       buffer.write_cstring(@value)
     end
@@ -263,11 +273,11 @@ class DataRow < Message
   fields :columns
 
   def dump
-    sz = @columns.inject(2) {|sum, col| sum + 4 + (col ? col.size : 0)}
+    sz = @columns.inject(2) {|sum, col| sum + 4 + (col ? col.bytesize : 0)}
     super(sz) do |buffer|
       buffer.write_int16_network(@columns.size)
       @columns.each {|col|
-        buffer.write_int32_network(col ? col.size : -1)
+        buffer.write_int32_network(col ? col.bytesize : -1)
         buffer.write(col) if col
       }
     end
@@ -293,7 +303,7 @@ class CommandComplete < Message
   fields :cmd_tag
 
   def dump
-    super(@cmd_tag.size + 1) do |buffer|
+    super(@cmd_tag.bytesize + 1) do |buffer|
       buffer.write_cstring(@cmd_tag)
     end
   end
@@ -321,7 +331,7 @@ module NoticeErrorMixin
     raise ArgumentError if @field_type == 0 and not @field_values.empty?
 
     sz = 1 
-    sz += @field_values.inject(1) {|sum, fld| sum + fld.size + 1} unless @field_type == 0 
+    sz += @field_values.inject(1) {|sum, fld| sum + fld.bytesize + 1} unless @field_type == 0 
 
     super(sz) do |buffer|
       buffer.write_byte(@field_type)
@@ -367,14 +377,14 @@ end
 
 class Parse < Message
   register_message_type ?P
-  fields :query, :stmt_name, :parameter_oids
+  attr_accessor :query, :stmt_name, :parameter_oids
 
   def initialize(query, stmt_name="", parameter_oids=[])
     @query, @stmt_name, @parameter_oids = query, stmt_name, parameter_oids
   end
 
   def dump
-    sz = @stmt_name.size + 1 + @query.size + 1 + 2 + (4 * @parameter_oids.size)
+    sz = @stmt_name.bytesize + 1 + @query.bytesize + 1 + 2 + (4 * @parameter_oids.size)
     super(sz) do |buffer| 
       buffer.write_cstring(@stmt_name)
       buffer.write_cstring(@query)
@@ -405,7 +415,7 @@ class Query < Message
   fields :query
 
   def dump
-    super(@query.size + 1) do |buffer|
+    super(@query.bytesize + 1) do |buffer|
       buffer.write_cstring(@query)
     end
   end
@@ -424,7 +434,7 @@ class RowDescription < Message
   class FieldInfo < Struct.new(:name, :oid, :attr_nr, :type_oid, :typlen, :atttypmod, :formatcode); end
 
   def dump
-    sz = @fields.inject(2) {|sum, fld| sum + 18 + fld.name.size + 1 }
+    sz = @fields.inject(2) {|sum, fld| sum + 18 + fld.name.bytesize + 1 }
     super(sz) do |buffer|
       buffer.write_int16_network(@fields.size)
       @fields.each { |f|
@@ -461,7 +471,7 @@ class StartupMessage < Message
   fields :proto_version, :params
 
   def dump
-    sz = @params.inject(4 + 4) {|sum, kv| sum + kv[0].size + 1 + kv[1].size + 1} + 1
+    sz = @params.inject(4 + 4) {|sum, kv| sum + kv[0].bytesize + 1 + kv[1].bytesize + 1} + 1
 
     buffer = Buffer.of_size(sz)
     buffer.write_int32_network(sz)

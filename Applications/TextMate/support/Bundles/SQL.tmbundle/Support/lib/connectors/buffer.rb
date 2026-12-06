@@ -1,3 +1,5 @@
+# coding: ascii-8bit
+# frozen_string_literal: false
 require 'binary_writer'
 require 'binary_reader'
 
@@ -51,7 +53,8 @@ class Buffer
   end
 
   def write(str)
-    sz = str.size
+    str = str.b # the buffer holds bytes
+    sz = str.bytesize
     raise EOF, 'cannot write beyond the end of buffer' if @position + sz > @size
     @content[@position, sz] = str
     @position += sz
@@ -69,14 +72,14 @@ class Buffer
   end
 
   def write_cstring(cstr)
-    raise ArgumentError, "Invalid Ruby/cstring" if cstr.include?(0)
+    raise ArgumentError, "Invalid Ruby/cstring" if cstr.include?("\000")
     write(cstr)
     write("\000")
   end
 
   # returns a Ruby string without the trailing NUL character
   def read_cstring
-    nul_pos = @content.index(0, @position)
+    nul_pos = @content.index("\000", @position)
     raise Error, "no cstring found!" unless nul_pos
 
     sz = nul_pos - @position
