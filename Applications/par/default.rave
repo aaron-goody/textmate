@@ -1,0 +1,7 @@
+# par, Adam M. Costello’s paragraph reformatter, used by the Mail bundle’s
+# “Reformat Quoted Text” (Support/bin/par). Upstream’s bundle shipped an
+# i386/ppc binary; we build it from the vendored source instead (see src/README.md).
+target "${dirname}" {
+	sources    src/{buffer,charset,errmsg,par,reformat}.c
+	executable "${target}"
+}
