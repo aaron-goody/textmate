@@ -112,9 +112,9 @@ class Connector
   # Quoting
   def quote_field(field)
     if @server == 'mysql'
-      return "`#{field}`"
+      return "`#{field.gsub("`", "``")}`"
     else
-      return %Q{"#{field}"}
+      return %Q{"#{field.gsub(%q{"}, %q{""})}"}
     end
   end
 

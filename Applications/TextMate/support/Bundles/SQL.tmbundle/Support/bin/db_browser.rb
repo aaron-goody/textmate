@@ -187,10 +187,7 @@ elsif @options.mode == 'search'
   query = 'SELECT * FROM ' + @options.database.table
   conditions = JSON.parse(STDIN.read)
   unless conditions.empty?
-    query << ' WHERE '
-    conditions.each_pair do |field, value|
-      query << @connection.quote_field(field) + " = " + @connection.quote_value(value)
-    end
+    query << ' WHERE ' << conditions.map { |field, value| @connection.quote_field(field) + " = " + @connection.quote_value(value) }.join(' AND ')
   end
   print print_data(query)
 elsif @options.query.to_s.size > 0
