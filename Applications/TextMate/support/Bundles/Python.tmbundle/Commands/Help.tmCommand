@@ -13,37 +13,45 @@ html_header "Python Bundle Help" "Python"
 
 Markdown.pl &lt;&lt;'EOF'
 
+## Which Python is used
+
+Commands that run your code (*Run Script*, *Run Script (Terminal)*, *Debug Script in Terminal*, *Run Project Unit Tests*, *Validate Syntax*, documentation lookup) use, in this order:
+
+1. the `TM_PYTHON` variable (e.g. the `python` of a virtual environment),
+2. *Run Script* only: the script’s `#!` line,
+3. `python3` from the `PATH`.
+
+macOS no longer ships a `python` command; `/usr/bin/python3` is part of the Command Line Tools (run `xcode-select --install`) — or install Python from python.org or Homebrew.
+
 ## Integrating a Python checker
 
-Python includes a rudimentary syntax checker but this can be improved by installing a secondary checker. Start by installing your checker in the usual way; for Pylint, for example:
+Python includes a rudimentary syntax checker but this can be improved by installing a secondary checker. Start by installing your checker in the usual way; for Ruff, for example:
 
-    pip install pylint
+    pip install ruff
 
-In *Preferences*, select the *Variables* tab. If a `TM_PYCHECKER` variable is not already listed,
-add it, with the appropriate value (one of `pylint`, `pychecker`, `pyflakes`, `pep8`,
-`flake8`).
+The first checker found is used, in this order: `ruff`, `flake8`, `pyflakes`, `pycodestyle`, `pylint`. Checkers are looked up next to the Python that runs the check (so a virtual environment set as `TM_PYTHON` works), then on the `PATH`.
+
+To choose a checker, select the *Variables* tab in *Preferences*, and add a `TM_PYCHECKER` variable with one of those names, or the full path of the checker. Set it to `builtin` to only check syntax. Extra arguments for the checker can be given in `TM_PYCHECKER_OPTIONS`.
 
 The default keyboard shortcut to run the syntax checker is *Control-Shift-V* - open a `.py` file
 in TextMate, and try it.
 
-You should see the output in a new window (this example uses Pylint):
+You should see the output in a new window, with a title like this:
 
-    PyCheckMate 1.2 – Pylint 1.4.4
-	
-    No config file found, using default configuration
+    PyCheckMate 2.0 – Ruff 0.6.9
 
 Then all is well, and most likely the checker will have expressed some opinions about your Python
 code (or will exit with `0` if your code already conforms to its expectations).
 
 If you receive a message:
 
-    Please install PyChecker, PyFlakes, Pylint, PEP 8 or flake8
+    Please install Ruff, flake8, Pyflakes, pycodestyle or Pylint
     for more extensive code checking.
 
-That means that no checker wasn't found, which is likely an issue with command paths. Check where your checker program has been installed, using `which`, for example:
+That means that no checker was found, which is likely an issue with command paths. Check where your checker program has been installed, using `which`, for example:
 
-    $ which pylint
-    /usr/local/bin/pylint
+    $ which ruff
+    /opt/homebrew/bin/ruff
 
 The output given is the location of your checker, change the value of `TM_PYCHECKER` in preferences to the complete path and run the command again.
 EOF

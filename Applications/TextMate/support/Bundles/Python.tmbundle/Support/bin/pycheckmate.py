@@ -1,64 +1,54 @@
-#!/usr/bin/env python
+#!/usr/bin/env python3
 # encoding: utf-8
 #
-# PyCheckMate, a PyChecker output beautifier for TextMate.
+# PyCheckMate, a Python checker output beautifier for TextMate.
 # Copyright (c) Jay Soffian, 2005. <jay at soffian dot org>
 # Inspired by Domenico Carbotta's PyMate.
 #
 # License: Artistic.
 #
-# Usage:
-# - Out of the box, pycheckmate.py will perform only a basic syntax check
-#   by attempting to compile the python code.
-# - Install PyChecker or PyFlakes for more extensive checking. If both are
-#   installed, PyChecker will be used.
-# - TM_PYCHECKER may be set to control which checker is used. Set it to just
-#   "pychecker", "pyflakes", "pycodestyle", "flake8", or "pylint", or "frosted"
-#   to locate these programs in the default python bin directory or to a full
-#   path if the checker program is installed elsewhere.
-# - If for some reason you want to use the built-in sytax check when either
-#   pychecker or pyflakes are installed, you may set TM_PYCHECKER to
-#   "builtin".
-
-from __future__ import absolute_import, print_function
+# Usage: pycheckmate.py «file.py» (run with the Python the script is for).
+# - Out of the box, pycheckmate.py only performs a basic syntax check by
+#   compiling the Python code.
+# - Install one of ruff, flake8, pyflakes, pycodestyle or pylint for more
+#   extensive checking; the first one found (in that order) is used. Checkers
+#   are looked up next to the Python running this script (e.g. in a virtual
+#   environment), then on the PATH.
+# - TM_PYCHECKER may be set to one of those names, or to the full path of the
+#   checker, to choose a checker. Set it to "builtin" to only check syntax.
+# - TM_PYCHECKER_OPTIONS holds extra arguments passed to the checker.
 
 import os
 import re
+import shlex
+import shutil
+import subprocess
 import sys
+import tempfile
 import traceback
+from html import escape
+from urllib.parse import quote
 
-if sys.version_info[0] < 3:
-    from cgi import escape
-else:
-    from html import escape
+__version__ = "2.0"
 
-from select import select
+CHECKERS = ["ruff", "flake8", "pyflakes", "pycodestyle", "pylint"]
 
-__version__ = "1.2"
+CHECKER_INFO = {
+    # name: (display name, url, extra arguments, added to reported columns)
+    "ruff":        ("Ruff",        "https://docs.astral.sh/ruff/",      ["check", "--no-cache", "--output-format=concise"], 0),
+    "flake8":      ("flake8",      "https://flake8.pycqa.org/",         [], 0),
+    "pyflakes":    ("Pyflakes",    "https://github.com/PyCQA/pyflakes", [], 0),
+    "pycodestyle": ("pycodestyle", "https://pycodestyle.pycqa.org/",    [], 0),
+    "pylint":      ("Pylint",      "https://pylint.readthedocs.io/",    ["--msg-template={path}:{line}:{column}: {msg_id} {msg} ({symbol})", "--score=n"], 1),
+}
 
+# path:line[:column]: message
+CHECKER_RE = re.compile(r"^(.*?\.pyw?):(\d+):(?:(\d+):)?\s*(.*)$")
 
-if sys.version_info < (3, 0):
-    from urllib import quote
-else:
-    from urllib.parse import quote
+TXMT_URL1_FORMAT = "txmt://open?url=file://%s&line=%s"
+TXMT_URL2_FORMAT = "txmt://open?url=file://%s&line=%s&column=%s"
 
-###
-### Constants
-###
-
-PYCHECKER_URL = "http://pychecker.sourceforge.net/"
-PYFLAKES_URL = "http://divmod.org/projects/pyflakes"
-PYLINT_URL = "http://www.logilab.org/857"
-PYCODESTYLE_URL = "https://pypi.python.org/pypi/pycodestyle"
-FLAKE8_URL = "http://pypi.python.org/pypi/flake8/"
-
-# patterns to match output of checker programs
-PYCHECKER_RE = re.compile(r"^(.*?\.pyc?):(\d+):\s+(.*)$")
-
-# careful editing these, they are format strings
-TXMT_URL1_FORMAT = r"txmt://open?url=file://%s&line=%s"
-TXMT_URL2_FORMAT = r"txmt://open?url=file://%s&line=%s&column=%s"
-HTML_HEADER_FORMAT = r"""<html>
+HTML_HEADER_FORMAT = """<html>
 <head>
 <meta http-equiv="Content-Type" content="text/html; charset=utf-8" />
 <title>PyCheckMate %s</title>
@@ -105,317 +95,155 @@ HTML_FOOTER = """</div>
 </html>
 """
 
-###
-### Helper classes
-###
 
-class Error(Exception):
-    pass
+def txmt_url(path, line, column=None):
+    path = quote(os.path.abspath(path))
+    if column:
+        return TXMT_URL2_FORMAT % (path, line, column)
+    return TXMT_URL1_FORMAT % (path, line)
 
-class MyPopen(object):
-    """Modifed version of standard popen2.Popen class that does what I need.
 
-    Runs command with stdin redirected from /dev/null and monitors its stdout
-    and stderr. Each time poll() is called a tuple of (stdout, stderr) is
-    returned where stdout and stderr are lists of zero or more lines of output
-    from the command. status() should be called before calling poll() and if
-    it returns other than -1 then the child has terminated and poll() will
-    return no additional output. At that point drain() should be called to
-    return the last bit of output.
+def print_stderr_line(line):
+    # Replace leading whitespace with &nbsp; so that the browser may wrap
+    # long lines without losing the indentation.
+    stripped = line.lstrip()
+    pad = "&nbsp;" * (len(line) - len(stripped))
+    print('<span class="stderr">%s%s</span><br>' % (pad, escape(stripped.rstrip())))
 
-    As a simplication, readlines() can be called until it returns (None, None)
-    """
-
-    try:
-        MAXFD = os.sysconf('SC_OPEN_MAX')
-    except (AttributeError, ValueError):
-        MAXFD = 256
-
-    def __init__(self, cmd):
-        stdout_r, stdout_w = os.pipe()
-        stderr_r, stderr_w = os.pipe()
-        self._status = -1
-        self._drained = 0
-        self._pid = os.fork()
-        if self._pid == 0:
-            # child
-            devnull = open("/dev/null")
-            os.dup2(devnull.fileno(), 0)
-            os.dup2(stdout_w, 1)
-            os.dup2(stderr_w, 2)
-            devnull.close()
-            self._run_child(cmd)
-        else:
-            # parent
-            os.close(stdout_w)
-            os.close(stderr_w)
-            self._stdout = stdout_r
-            self._stderr = stderr_r
-            self._stdout_buf = ""
-            self._stderr_buf = ""
-
-    def _run_child(self, cmd):
-        if sys.version_info < (3, 0):
-            if isinstance(cmd, basestring):
-                cmd = ['/bin/sh', '-c', cmd]
-        else:
-            if isinstance(cmd, str):
-                cmd = ['/bin/sh', '-c', cmd]
-
-        for i in range(3, self.MAXFD):
-            try:
-                os.close(i)
-            except OSError:
-                pass
-        try:
-            os.execvp(cmd[0], cmd)
-        finally:
-            os._exit(1)
-
-    def status(self):
-        """Returns exit status of child or -1 if still running."""
-        if self._status < 0:
-            try:
-                pid, this_status = os.waitpid(self._pid, os.WNOHANG)
-                if pid == self._pid:
-                    self._status = this_status
-            except os.error:
-                pass
-        return self._status
-
-    def poll(self, timeout=None):
-        """Returns (stdout, stderr) from child."""
-        bufs = {self._stdout:self._stdout_buf, self._stderr:self._stderr_buf}
-        fds, dummy, dummy = select(bufs.keys(), [], [], timeout)
-
-        if sys.version_info < (3, 0):
-            for fd in fds:
-                bufs[fd] += os.read(fd, 4096)
-        else:
-            for fd in fds:
-                bufs[fd] += os.read(fd, 4096).decode('UTF-8')
-
-        self._stdout_buf = ""
-        self._stderr_buf = ""
-        stdout_lines = bufs[self._stdout].splitlines()
-        stderr_lines = bufs[self._stderr].splitlines()
-        if stdout_lines and not bufs[self._stdout].endswith("\n"):
-            self._stdout_buf = stdout_lines.pop()
-        if stderr_lines and not bufs[self._stderr].endswith("\n"):
-            self._stderr_buf = stderr_lines.pop()
-        return (stdout_lines, stderr_lines)
-
-    def drain(self):
-        stdout, stderr = [self._stdout_buf], [self._stderr_buf]
-        while 1:
-            data = os.read(self._stdout, 4096)
-            if not data:
-                break
-            stdout.append(data)
-        while 1:
-            data = os.read(self._stderr, 4096)
-            if not data:
-                break
-            stderr.append(data)
-        self._stdout_buf = ""
-        self._stderr_buf = ""
-        self._drained = 1
-        stdout_lines = ''.join(stdout).splitlines()
-        stderr_lines = ''.join(stderr).splitlines()
-        return (stdout_lines, stderr_lines)
-
-    def readlines(self):
-        if self._drained:
-            return None, None
-        elif self.status() == -1:
-            return self.poll()
-        else:
-            return self.drain()
-
-    def close(self):
-        os.close(self._stdout)
-        os.close(self._stderr)
-
-###
-### Program code
-###
 
 def check_syntax(script_path):
-    f = open(script_path, 'r')
-    source = ''.join(f.readlines()+["\n"])
-    f.close()
+    with open(script_path, "rb") as f:
+        source = f.read() + b"\n"
+    print("Syntax Errors...<br><br>")
     try:
-        print("Syntax Errors...<br><br>")
         compile(source, script_path, "exec")
         print("None<br>")
     except SyntaxError as e:
-        href = TXMT_URL2_FORMAT % (quote(script_path), e.lineno, e.offset)
-        print('<a href="%s">%s:%s</a> %s' % (href,
+        print('<a href="%s">%s:%s</a> %s' % (txmt_url(script_path, e.lineno, e.offset),
                                              escape(os.path.basename(script_path)),
-                                             e.lineno, e.msg))
-    except:
-        for line in apply(traceback.format_exception, sys.exc_info()):
-            stripped = line.lstrip()
-            pad = "&nbsp;" * (len(line) - len(stripped))
-            line = escape(stripped.rstrip())
-            print('<span class="stderr">%s%s</span><br>' % (pad, line))
+                                             e.lineno, escape(str(e.msg))))
+    except Exception:
+        for line in traceback.format_exception(*sys.exc_info()):
+            for l in line.splitlines():
+                print_stderr_line(l)
+
+
+def locate(checker):
+    """Full path of `checker` (a name or a path), or None."""
+    if os.path.dirname(checker):
+        return checker if os.access(checker, os.X_OK) else None
+    # Next to the running Python (e.g. a virtual environment), maybe symlinked.
+    for bindir in (os.path.dirname(sys.executable), os.path.join(sys.prefix, "bin")):
+        path = os.path.join(bindir, checker)
+        if os.path.isfile(path) and os.access(path, os.X_OK):
+            return path
+    return shutil.which(checker)
+
+
+def checker_version(path):
+    try:
+        res = subprocess.run([path, "--version"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                             stderr=subprocess.DEVNULL, universal_newlines=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if res.returncode != 0:
+        return None
+    lines = res.stdout.strip().splitlines()
+    return lines[0].strip() if lines else ""
+
 
 def find_checker_program():
-    checkers = ["pychecker", "pyflakes", "pylint", "pycodestyle", "flake8"]
+    """Returns (path, arguments, description, column offset); path is None
+       for the built-in check."""
     tm_pychecker = os.getenv("TM_PYCHECKER")
-
-    opts = list(filter(None, os.getenv('TM_PYCHECKER_OPTIONS', '').split()))
+    opts = shlex.split(os.getenv("TM_PYCHECKER_OPTIONS", ""))
 
     if tm_pychecker == "builtin":
-        return ('', None, "Syntax check only")
+        return (None, None, "Syntax check only", 0)
 
-    if tm_pychecker is not None:
+    checkers = list(CHECKERS)
+    if tm_pychecker:
         checkers.insert(0, tm_pychecker)
 
     for checker in checkers:
-        basename = os.path.split(checker)[1]
-        if checker == basename:
-            # look for checker in same bin directory as python (might be
-            # symlinked)
-            bindir = os.path.split(sys.executable)[0]
-            checker = os.path.join(bindir, basename)
-            if not os.path.isfile(checker):
-                # look where python is installed
-                checker = os.path.join(sys.prefix, "bin", basename)
-            if not os.path.isfile(checker):
-                # search the PATH
-                p = os.popen("/usr/bin/which '%s'" % basename)
-                checker = p.readline().strip()
-                p.close()
-
-        if not os.path.isfile(checker):
+        path = locate(checker)
+        if not path:
             continue
+        name = os.path.basename(path)
+        version = checker_version(path)
+        if version is None:
+            continue
+        display, _, args, column_offset = CHECKER_INFO.get(name, (name, None, [], 0))
+        # “ruff 0.6.9”, “pylint 3.3.1”, “7.1.1 (mccabe: …) CPython …”, “3.2.0 Python …”
+        version = re.sub(r"^%s\s*" % re.escape(name), "", version, flags=re.I)
+        version = re.split(r"[\s,]", version, 1)[0] if version else ""
+        return (path, args + opts, ("%s %s" % (display, version)).strip(), column_offset)
 
-        if basename == "pychecker":
-            p = os.popen('"%s" -V 2>/dev/null' % (checker))
-            version = p.readline().strip()
-            status = p.close()
-            if status is None and version:
-                version = "PyChecker %s" % version
-                return (checker, opts, version)
+    return (None, None, "Syntax check only", 0)
 
-        elif basename == "pylint":
-            p = os.popen('"%s" --version 2>/dev/null' % (checker))
-            version = p.readline().strip()
-            status = p.close()
-            if status is None and version:
-                version = re.sub('^pylint\s*', '', version)
-                version = re.sub(',$', '', version)
-                version = "Pylint %s" % version
-                opts += ('--output-format=parseable',)
-                return (checker, opts, version)
 
-        elif basename == "pyflakes":
-            # pyflakes doesn't have a version string embedded anywhere,
-            # so run it against itself to make sure it's functional
-            p = os.popen('"%s" "%s" 2>&1 >/dev/null' % (checker, checker))
-            output = p.readlines()
-            status = p.close()
-            if status is None and not output:
-                return (checker, opts, "PyFlakes")
+def format_line(line, basepath, column_offset=0):
+    match = CHECKER_RE.search(line)
+    if not match:
+        return escape(line)
+    filename, lineno, column, msg = match.groups()
+    if column:
+        column = int(column) + column_offset
+    href = txmt_url(filename, lineno, column)
+    path = os.path.abspath(filename)
+    if basepath and path.startswith(basepath.rstrip("/") + "/"):
+        filename = path[len(basepath.rstrip("/")) + 1:]
+    else:
+        filename = os.path.basename(filename)
+    # naive linewrapping, but it seems to work well enough
+    sep = "<br>&nbsp;&nbsp;" if len(filename) + len(msg) > 80 else " "
+    return '<a href="%s">%s:%s</a>%s%s' % (href, escape(filename), lineno, sep, escape(msg))
 
-        elif basename == "pycodestyle":
-            p = os.popen('"%s" --version 2>/dev/null' % (checker))
-            version = p.readline().strip()
-            status = p.close()
-            if status is None and version:
-                version = "pycodestyle %s" % version
-                global PYCHECKER_RE
-                PYCHECKER_RE = re.compile(r"^(.*?\.pyc?):(\d+):(?:\d+:)?\s+(.*)$")
-                return (checker, opts, version)
 
-        elif basename == "flake8":
-            p = os.popen('"%s" --version 2>/dev/null' % (checker))
-            version = p.readline().strip()
-            status = p.close()
-            if status is None and version:
-                version = "flake8 %s" % version
-                PYCHECKER_RE = re.compile(r"^(.*?\.pyc?):(\d+):(?:\d+:)?\s+(.*)$")
-                return (checker, opts, version)
-
-    return ('', None, "Syntax check only")
-
-def run_checker_program(checker_bin, checker_opts, script_path):
+def run_checker_program(checker_bin, checker_opts, script_path, column_offset=0):
     basepath = os.getenv("TM_PROJECT_DIRECTORY")
-    cmd = []
-    cmd.append(checker_bin)
-    if checker_opts:
-        cmd.extend(checker_opts)
-    cmd.append(script_path)
-    p = MyPopen(cmd)
-    while 1:
-        stdout, stderr = p.readlines()
-        if stdout is None:
-            break
-        for line in stdout:
-            line = line.rstrip()
-            match = PYCHECKER_RE.search(line)
-            if match:
-                filename, lineno, msg = match.groups()
-                href = TXMT_URL1_FORMAT % (quote(os.path.abspath(filename)),
-                                           lineno)
-                if basepath is not None and filename.startswith(basepath):
-                    filename = filename[len(basepath)+1:]
-                # naive linewrapping, but it seems to work well-enough
-                if len(filename) + len(msg) > 80:
-                    add_br = "<br>&nbsp;&nbsp;"
-                else:
-                    add_br = " "
-                line = '<a href="%s">%s:%s</a>%s%s' % (
-                       href, escape(filename), lineno, add_br,
-                       escape(msg))
-            else:
-                line = escape(line)
-            print("%s<br>" % line)
-        for line in stderr:
-            # strip whitespace off front and replace with &nbsp; so that
-            # we can allow the browser to wrap long lines but we don't lose
-            # leading indentation otherwise.
-            stripped = line.lstrip()
-            pad = "&nbsp;" * (len(line) - len(stripped))
-            line = escape(stripped.rstrip())
-            print('<span class="stderr">%s%s</span><br>' % (pad, line))
-    print("<br>Exit status: %s" % p.status())
-    p.close()
+    cmd = [checker_bin] + list(checker_opts or []) + [script_path]
+    with tempfile.TemporaryFile() as err:
+        try:
+            p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=err)
+        except OSError as e:
+            print_stderr_line("%s: %s" % (checker_bin, e))
+            return
+        for raw in p.stdout:
+            print("%s<br>" % format_line(raw.decode("utf-8", "replace").rstrip(), basepath, column_offset))
+            sys.stdout.flush()
+        status = p.wait()
+        err.seek(0)
+        for line in err.read().decode("utf-8", "replace").splitlines():
+            print_stderr_line(line)
+    print("<br>Exit status: %s" % status)
+
 
 def main(script_path):
-    checker_bin, checker_opts, checker_ver = find_checker_program()
-    version_string = "PyCheckMate %s &ndash; %s" % (__version__, checker_ver)
+    checker_bin, checker_opts, checker_ver, column_offset = find_checker_program()
+    version_string = "PyCheckMate %s &ndash; %s" % (__version__, escape(checker_ver))
     warning_string = ""
-    if not checker_bin:
-        href_format = \
-            "<a href=\"javascript:TextMate.system('open %s', null)\">%s</a>"
-        pychecker_url = href_format % (PYCHECKER_URL, "PyChecker")
-        pyflakes_url  = href_format % (PYFLAKES_URL, "PyFlakes")
-        pylint_url  = href_format % (PYLINT_URL, "Pylint")
-        pycodestyle_url = href_format % (PYCODESTYLE_URL, "pycodestyle")
-        flake8_url = href_format % (FLAKE8_URL, "flake8")
-        warning_string = \
-            "<p>Please install %s, %s, %s, %s or %s for more extensive code checking." \
-            "</p><br>" % (pychecker_url, pyflakes_url, pylint_url, pycodestyle_url, flake8_url)
+    if not checker_bin and os.getenv("TM_PYCHECKER") != "builtin":
+        links = ["<a href=\"javascript:TextMate.system('open %s', null)\">%s</a>" % (CHECKER_INFO[c][1], CHECKER_INFO[c][0]) for c in CHECKERS]
+        warning_string = "<p>Please install %s or %s for more extensive code checking.</p><br>" % (", ".join(links[:-1]), links[-1])
 
     basepath = os.getenv("TM_PROJECT_DIRECTORY")
     if basepath:
-        project_dir = os.path.basename(basepath)
-        script_name = os.path.basename(script_path)
-        title = "%s &mdash; %s" % (escape(script_name), escape(project_dir))
+        title = "%s &mdash; %s" % (escape(os.path.basename(script_path)), escape(os.path.basename(basepath)))
     else:
         title = escape(script_path)
 
     print(HTML_HEADER_FORMAT % (title, version_string))
     if warning_string:
         print(warning_string)
+    sys.stdout.flush()
     if checker_bin:
-        run_checker_program(checker_bin, checker_opts, script_path)
+        run_checker_program(checker_bin, checker_opts, script_path, column_offset)
     else:
         check_syntax(script_path)
     print(HTML_FOOTER)
     return 0
+
 
 if __name__ == "__main__":
     if len(sys.argv) == 2:
