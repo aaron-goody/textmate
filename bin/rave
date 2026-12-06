@@ -897,6 +897,27 @@ module Target
     target[:build][:objects]
   end
 
+  def link_flags(required_targets)
+    frameworks = required_targets.flat_map { |target| target[:frameworks] }.reject { |e| e.nil? }.sort.uniq
+    libraries  = required_targets.flat_map { |target| target[:libraries]  }.reject { |e| e.nil? }.sort.uniq
+    static, libraries = libraries.partition { |lib| lib =~ /\.a$/ }
+
+    deps = []
+    ln_flags = []
+    required_targets.each do |target|
+      ln_flags += target[:variables]['LN_FLAGS'].split(' ') if target[:variables].include?('LN_FLAGS')
+      deps += target.dig(:inference, 'LN_FLAGS') || []
+    end
+    ln_flags = [ ln_flags.uniq.join(' ') ]
+    deps = deps.uniq.sort
+
+    ln_flags += frameworks.map { |e| "-framework #{e.shellescape}" }
+    ln_flags += libraries.map { |e| "-l#{e.shellescape}" }
+    ln_flags += static
+
+    [ ln_flags, deps ]
+  end
+
   def executable(target, targets)
     unless target[:build][:executable]
       executable, rules = nil, []
@@ -908,22 +929,7 @@ module Target
           objects(target, targets)
         end
 
-        frameworks = required_targets.flat_map { |target| target[:frameworks] }.reject { |e| e.nil? }.sort.uniq
-        libraries  = required_targets.flat_map { |target| target[:libraries]  }.reject { |e| e.nil? }.sort.uniq
-        static, libraries = libraries.partition { |lib| lib =~ /\.a$/ }
-
-        deps = []
-        ln_flags = []
-        required_targets.each do |target|
-          ln_flags += target[:variables]['LN_FLAGS'].split(' ') if target[:variables].include?('LN_FLAGS')
-          deps += target.dig(:inference, 'LN_FLAGS') || []
-        end
-        ln_flags = [ ln_flags.uniq.join(' ') ]
-        deps = deps.uniq.sort
-
-        ln_flags += frameworks.map { |e| "-framework #{e.shellescape}" }
-        ln_flags += libraries.map { |e| "-l#{e.shellescape}" }
-        ln_flags += static
+        ln_flags, deps = link_flags(required_targets)
 
         executable = if target[:arch].is_a?(String)
           File.join(target[:builddir], "_Link-#{target[:arch]}", target[:name])
@@ -1341,6 +1347,110 @@ module Target
     target[:build][:defines]
   end
 
+  # ‘tests’ are plain functions (void test_*()) turned into a runner by bin/gen_test.
+  # ‘cxx_tests’ are CxxTest suites (mostly GUI tests) turned into a runner by cxxtestgen.
+  TEST_KINDS = {
+    tests: {
+      prefix:       'test',
+      rule:         'GenerateTest',
+      command:      "#{__dir__}/gen_test $in > $out~ && mv $out~ $out",
+      dependencies: [ "#{__dir__}/gen_test" ],
+    },
+    cxx_tests: {
+      prefix:       'cxx_test',
+      rule:         'GenerateCxxTest',
+      command:      "python3 -W ignore #{__dir__}/CxxTest/bin/cxxtestgen --have-std --runner=unix -o $out $in",
+      dependencies: [ "#{__dir__}/CxxTest/bin/cxxtestgen" ],
+      include:      "#{__dir__}/CxxTest",
+    },
+  }
+
+  def host_arch
+    @host_arch ||= %x{ uname -m }.chomp
+  end
+
+  def tests(archs, targets)
+    target = archs.size == 1 ? archs.values.first : (archs[host_arch] || archs.values.first)
+
+    unless target[:build][:tests]
+      results, rules = [], []
+
+      TEST_KINDS.each do |kind, info|
+        sources = target[kind]
+        next if sources.nil? || sources.empty?
+
+        ext        = sources.any? { |file| file.end_with?('.mm') } ? '.mm' : '.cc'
+        dir        = File.join(target[:builddir], '_Test', target[:name])
+        generated  = File.join(dir, "#{info[:prefix]}_#{target[:name]}#{ext}")
+        executable = File.join(dir, "#{info[:prefix]}_#{target[:name]}")
+
+        rules << {
+          name:         info[:rule],
+          in:           sources,
+          out:          generated,
+          command:      info[:command],
+          description:  'Generate test ‘${out}’…',
+          dependencies: info[:dependencies],
+        }
+
+        required     = required_targets(target, targets, include_self: true).map { |archs| archs[target[:arch]] }
+        include_dirs = required_targets(target, targets, include_self: true, include_weak: true).map { |archs| include_dir(archs) }.reject { |e| e.nil? }.sort.uniq
+
+        config = target[:variables].merge(prelude: target[:prelude], inference: target[:inference], include: include_dirs)
+        config['FLAGS'] = [ config['FLAGS'], ("-I#{info[:include].shellescape}" if info[:include]) ].compact.join(' ')
+
+        links = Compiler.transform(generated, config, target[:builddir])
+        rules += links
+
+        objects = required.flat_map { |target| objects(target, targets) } + [ links.last[:out] ]
+        ln_flags, deps = link_flags(required)
+
+        rules << {
+          name:         'Link',
+          in:           objects.sort.uniq,
+          out:          executable,
+          flags:        ln_flags.join(' '),
+          command:      'xcrun --sdk macosx clang -o $out $flags $in',
+          description:  'Link ‘${out}’…',
+          dependencies: deps,
+        }
+
+        # ‘.passed’ is only touched on success, so ‘ninja test’ reruns just the failing/changed suites.
+        rules << {
+          name:        'RunTest',
+          in:          executable,
+          out:         "#{executable}.passed",
+          command:     '$in && touch $out',
+          description: 'Run test ‘${in}’…',
+          pool:        'console',
+        }
+
+        # Never created, so ‘ninja «target»/test’ always runs the suite.
+        rules << {
+          name:        'RunTestAlways',
+          in:          executable,
+          out:         "#{executable}.always-run",
+          command:     '$in',
+          description: 'Run test ‘${in}’…',
+          pool:        'console',
+        }
+
+        rules << {
+          name: 'phony',
+          in:   "#{executable}.always-run",
+          out:  "#{target[:identifier]}/#{info[:prefix]}",
+        }
+
+        results << "#{executable}.passed"
+      end
+
+      target[:build][:rules] += rules
+      target[:build][:tests]  = results
+    end
+
+    target[:build][:tests]
+  end
+
   def expand(archs, targets)
     target = archs.values.first
 
@@ -1494,10 +1604,25 @@ if __FILE__ == $PROGRAM_NAME
     Target.defines(archs, targets)
   end
 
+  test_results = Hash.new { |hash, key| hash[key] = [] }
+  targets.each do |_, archs|
+    target = archs.values.first
+    test_results[target[:variables]['config']] += Target.tests(archs, targets)
+  end
+
   rules = targets.flat_map do |_, archs|
     archs.flat_map do |_, target|
       target[:build][:rules].reject { |rule| rule[:duplicate] }
     end
+  end
+
+  test_results.each do |config, results|
+    next if results.empty?
+    rules << {
+      name: 'phony',
+      in:   results.sort,
+      out:  config ? "test/#{config}" : 'test',
+    }
   end
 
   if default_config
