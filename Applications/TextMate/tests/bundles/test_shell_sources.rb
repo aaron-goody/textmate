@@ -31,6 +31,16 @@ class TestShellSources < Minitest::Test
     assert_empty found
   end
 
+  # egrep/fgrep print an “obsolescent” warning (GNU grep) and may go away.
+  def test_no_egrep
+    found = BundlesTest::BUNDLES.flat_map do |bundle|
+      Dir.glob(File.join(bundle, '**', '*')).select do |path|
+        File.file?(path) && !path.include?('/function-docs/') && File.binread(path).match?(/(?<![\w-])[ef]grep\b/n)
+      end
+    end
+    assert_empty found
+  end
+
   def test_sh_commands_parse_in_dash
     skip '/bin/dash not found' unless File.executable?('/bin/dash')
     Dir.mktmpdir do |dir|
