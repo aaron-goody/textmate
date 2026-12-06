@@ -12,10 +12,13 @@ namespace bundles
 		{
 			path::join(path::home(), "Library/Application Support/TextMate"),
 			path::join(path::home(), "Library/Application Support/TextMate/Pristine Copy"),
+			// Bundles shipped inside the app take precedence over downloaded (managed) copies with the
+			// same UUID, which are often older and depend on Ruby 1.8 / Intel-only binaries.
+			// User customizations (deltas in the first location) still apply on top.
+			oak::application_t::path("Contents/SharedSupport"),
 			path::join(path::home(), "Library/Application Support/TextMate/Managed"),
 			path::join("/",          "Library/Application Support/TextMate"),
 			path::join("/",          "Library/Application Support/TextMate/Pristine Copy"),
-			oak::application_t::path("Contents/SharedSupport"),
 		};
 		static std::vector<std::string> res(std::begin(BundleLocations), std::end(BundleLocations));
 		return res;
