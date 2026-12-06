@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
 	<key>command</key>
-	<string>[ -f "$TM_NEW_FILE" ] ||  perl -pe 's/\$\{([^}]*)\}/$ENV{$1}/g' &lt;index.html &gt;"$TM_NEW_FILE"</string>
+	<string>[ -f "$TM_NEW_FILE" ] ||  "$TM_SUPPORT_PATH/bin/tmruby" -e 'print $stdin.binmode.read.gsub(/\$\{([^}]*)\}/) { ENV[$1].to_s.b }' &lt;index.html &gt;"$TM_NEW_FILE"</string>
 	<key>extension</key>
 	<string>html</string>
 	<key>name</key>

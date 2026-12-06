@@ -202,6 +202,38 @@ class TestHTML < Minitest::Test
     assert_equal ' href="a b.html"', run_drag_command('Insert Anchor href.tmDragCommand', 'TM_DROPPED_FILE' => 'a b.html', 'TM_SCOPE' => 'punctuation.definition.tag.end.html')
     assert_includes run_drag_command('Insert Audio.tmDragCommand', 'TM_DROPPED_FILE' => 'song.MP3'), '<source src="song.MP3" type="audio/mp3"${TM_XHTML}>'
     assert_includes run_drag_command('Insert Video.tmDragCommand', 'TM_DROPPED_FILE' => 'clip.mov'), 'type="video/quicktime"'
+    assert_equal '<a href="docs/my page.v2.html" id="" title="${1:my page}">${1:my page}</a>', run_drag_command('Anchor Tag.plist', 'TM_DROPPED_FILE' => 'docs/my page.v2.html')
+    assert_equal '<a href="README" id="" title="${1:README}">${1:README}</a>', run_drag_command('Anchor Tag.plist', 'TM_DROPPED_FILE' => 'README')
+  end
+
+  def test_wrap_each_line
+    assert_equal "<${1:li}>one</${1/\\s.*//}>\n\t<${1:li}>t\\$o \\`x\\` \\\\ ü</${1/\\s.*//}>\n\n", run_command('Wrap Each Selected Line in Open:Close Tag.plist', "one\n\tt$o `x` \\ ü\n\n")
+    assert_equal '<${1:li}>last</${1/\\s.*//}>', run_command('Wrap Each Selected Line in Open:Close Tag.plist', 'last')
+  end
+
+  # =============
+  # = Templates =
+  # =============
+
+  def test_templates
+    Dir.glob(File.join(BUNDLE, 'Templates', '*', 'info.plist')).sort.each do |info|
+      dir = File.dirname(info)
+      Dir.mktmpdir do |tmp|
+        new_file = File.join(tmp, 'new.html')
+        _out, err, status = run_item(info.delete_prefix(BUNDLE + '/'), '', { 'TM_NEW_FILE' => new_file, 'TM_NEW_FILE_BASENAME' => 'My Page', 'TM_FULLNAME' => 'Jöhn Doe', 'TM_DATE' => '2026-12-05' }, dir)
+        assert status.success?, "#{File.basename(dir)}: #{err}"
+        assert_empty err, File.basename(dir)
+        html = File.read(new_file)
+        assert_includes html, 'My Page', File.basename(dir)
+        refute_match(/\$\{[^}]*\}/, html, File.basename(dir))
+        assert_equal File.read(File.join(dir, 'index.html')).gsub(/\$\{([^}]*)\}/) { { 'TM_NEW_FILE_BASENAME' => 'My Page', 'TM_FULLNAME' => 'Jöhn Doe' }.fetch($1) { $1 == 'TM_DATE' ? html[/\d{4}-\d\d-\d\d/] : '' } }, html, File.basename(dir)
+
+        # an existing file is left alone
+        File.write(new_file, 'mine')
+        run_item(info.delete_prefix(BUNDLE + '/'), '', { 'TM_NEW_FILE' => new_file }, dir)
+        assert_equal 'mine', File.read(new_file)
+      end
+    end
   end
 
   def png (width, height)

@@ -3,7 +3,8 @@
 <plist version="1.0">
 <dict>
 	<key>command</key>
-	<string>title=`echo $TM_DROPPED_FILE | perl -pe 's/^(.*\/)?(.*?)(\..*)?$/$2/g'`
+	<string>title=${TM_DROPPED_FILE##*/}
+title=${title%%.*}
 echo -n "&lt;a href=\"$TM_DROPPED_FILE\" id=\"\" title=\"\${1:$title}\"&gt;\${1:$title}&lt;/a&gt;"</string>
 	<key>draggedFileExtensions</key>
 	<array>
