@@ -114,6 +114,23 @@ class TestMarkdown < Minitest::Test
     assert_equal "-\t", out
   end
 
+  def test_heading_level
+    inc = ->(line) { run_command('Increase Heading Level.tmCommand', line, 'TM_CURRENT_LINE' => line) }
+    dec = ->(line) { run_command('Decrease Heading Level.tmCommand', line, 'TM_CURRENT_LINE' => line) }
+    assert_equal '## Héllo wörld', inc.('# Héllo wörld')
+    assert_equal '### Title ###', inc.('##   Title  #')
+    assert_equal '## no space', inc.('#no space')
+    assert_equal '###### Five', inc.('##### Five')
+    assert_equal '###### Six', inc.('###### Six') # already the deepest level
+    assert_equal 'plain text', inc.('plain text')
+
+    assert_equal '# Héllo wörld', dec.('## Héllo wörld')
+    assert_equal '## Title ##', dec.('###   Title  #')
+    assert_equal '##### Six', dec.('###### Six')
+    assert_equal '# Top', dec.('# Top') # already the top level
+    assert_equal 'plain text', dec.('plain text')
+  end
+
   def test_add_and_remove_numbers
     doc = "# A\n## B\n## 1.2. C\n### D\n# E\ntext # not a heading\n"
     numbered = "# 1. A\n## 1.1. B\n## 1.2. C\n### 1.2.1. D\n# 2. E\ntext # not a heading\n"
@@ -143,6 +160,35 @@ class TestMarkdown < Minitest::Test
       assert_includes sent, '<string>first</string>'
       assert_includes sent, '<string>Sécond one</string>'
       refute_includes sent, '<string>code</string>'
+    end
+  end
+
+  # ====================
+  # = HTML to Markdown =
+  # ====================
+
+  def test_insert_html_file_as_markdown
+    skip 'python3 not available' unless system('python3', '-c', 'import sys; sys.exit(sys.version_info < (3, 9))', out: File::NULL, err: File::NULL)
+    item = OSX::PropertyList.load(File.binread(File.join(BUNDLE, 'DragCommands', 'Insert HTML file as Markdown.plist')))
+    Dir.mktmpdir do |dir|
+      html = File.join(dir, 'page.html')
+      File.binwrite(html, <<~HTML.b + "<p>caf\xE9</p>".b)
+        <html><head><title>T</title></head><body>
+        <h1>Title</h1>
+        <p>Some <b>bold</b> &amp; <a href="http://example.com/">a link</a> ü — $HOME `tick` back\\slash</p>
+        <ul><li>one</li><li>two</li></ul>
+        </body></html>
+      HTML
+      env = { 'TM_BUNDLE_SUPPORT' => File.join(BUNDLE, 'Support'), 'TM_DROPPED_FILE' => html, 'PYTHONPATH' => nil }
+      out, err, status = Open3.capture3(env, 'bash', '-c', item['command'])
+      assert status.success?, err
+      out.force_encoding('UTF-8')
+      assert_includes out, "# Title\n"
+      # escaped for insertion as a snippet
+      assert_includes out, 'Some **bold** & [a link](http://example.com/) ü — \\$HOME \\`tick\\` back\\\\slash'
+      assert_match(/^\s*\* one$/, out)
+      assert_match(/^\s*\* two$/, out)
+      assert_includes out, "caf�" # not UTF-8: replaced, not an error
     end
   end
 
