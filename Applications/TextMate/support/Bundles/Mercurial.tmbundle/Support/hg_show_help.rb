@@ -11,9 +11,9 @@ make_head( 'Hg Bundle Help', "Mercurial",
 
 body = <<-HTML
 
-<p>This document describes the commands of the TextMate <a href="http://www.selenic.com/mercurial/">Mercurial</a> bundle and how you can <a href="#conf">fine-tune</a> their behavior. For general Mercurial help and tutorial, you should read the Mercurial man pages (<a href="man:hg.1">hg(1)</a>, <a href="man:hgrc.5">hgrc(5)</a>, <a href="man:hgmerge.1">hgmerge(1)</a>, <a href="man:hgignore.5">hgignore(5)</a>), read the <a href="http://hgbook.red-bean.com/" title="Distributed revision control with Mercurial">hgbook</a> or check the <a href="http://www.selenic.com/mercurial/">wiki</a>.</p>
+<p>This document describes the commands of the TextMate <a href="https://www.mercurial-scm.org/">Mercurial</a> bundle and how you can <a href="#conf">fine-tune</a> their behavior. For general Mercurial help and tutorial, you should read the Mercurial man pages (<a href="man:hg.1">hg(1)</a>, <a href="man:hgrc.5">hgrc(5)</a>, <a href="man:hgignore.5">hgignore(5)</a>) or <code>hg help</code>, read the <a href="https://hgbook.red-bean.com/" title="Distributed revision control with Mercurial">hgbook</a> or check the <a href="https://wiki.mercurial-scm.org/">wiki</a>.</p>
 
-<p><strong>NB: <a href="http://www.selenic.com/mercurial/release/">Mercurial 0.9.1 or greater</a> is required.</strong> This version has only been tested with Mercurial 2.0, but should work with older versions.</p>
+<p>This version has been tested with Mercurial 7.2; <a href="https://www.mercurial-scm.org/downloads">install it</a> with e.g. <code>brew install mercurial</code>. If <code>hg</code> is not in TextMate’s <code>PATH</code>, set <a href="#conf"><code>TM_HG</code></a>.</p>
 
 <h2><a name="commands">Commands</a></h2>
  
@@ -242,9 +242,14 @@ body = <<-HTML
    <dd>
       <div class="default"><code>None</code></div>
       <div class="description">Specify the external GUI diff tool to use. If this variable is not set, the bundle will use <code>hg diff</code>, output a .diff file and open it in TM. <br> 
-        <strong> To use FileMerge.app:</strong> Follow <a href="http://www.selenic.com/mercurial/wiki/index.cgi/TipsAndTricks#head-eb500c4bf0eed0b501bb7a5266fd3c4729105fca">these instructions</a> to setup FileMerge integration in Mercurial, then set <code>TM_HG_EXT_DIFF</code> to <code>opendiff</code>.<br>
-        <strong> To use <a href="http://www.araxis.com/merge_mac/" title="Araxis Merge for Mac">Araxis Merge.app</a>:</strong> Follow <a href="http://www.araxis.com/merge_mac/scm_integration.html#Mercurial" title="Instructions on Araxis website">these instructions</a> to setup Merge integration in Mercurial, then set <code>TM_HG_EXT_DIFF</code> to <code>arxdiff</code>.<br>
-        <strong>To use <a href="http://changesapp.com/" title="Changes">Changes.app</a>:</strong> Follow <a href="http://wiki.changesapp.com/index.php/SCM_Integration_Scripts#Mercurial_.28Hg.29_Integration" title="Instructions on Changes wiki">these instructions</a> to setup Changes integration in Mercurial, then set <code>TM_HG_EXT_DIFF</code> to <code>chdiff</code>.      
+        <strong>To use FileMerge:</strong> enable the <a href="https://wiki.mercurial-scm.org/ExtdiffExtension">extdiff extension</a> with a command that runs <code>opendiff</code> in your <code>~/.hgrc</code> (the <code>| cat</code> makes <code>opendiff</code> wait until FileMerge is done):
+        <pre>[extensions]
+extdiff =
+
+[extdiff]
+cmd.opendiff = sh
+opts.opendiff = -c 'opendiff "$0" "$1" | cat'</pre>
+        then set <code>TM_HG_EXT_DIFF</code> to <code>opendiff</code>. Other tools work the same way: any <code>extdiff</code> command name can be used.
        </div>
    </dd>
  </dl>

@@ -314,6 +314,13 @@ class TestMercurial < Minitest::Test
     assert_includes out, 'Hg Bundle Help'
   end
 
+  def test_no_dead_links
+    text = File.read(File.join(BUNDLE, 'info.plist')) + File.read(File.join(SUPPORT, 'hg_show_help.rb'))
+    refute_match(/selenic\.com|changesapp|hgmerge|0\.9\.1/, text)
+    assert_includes text, 'https://www.mercurial-scm.org/'
+    assert_includes text, 'https://wiki.mercurial-scm.org/'
+  end
+
   # ---- commands, run like TextMate does ----------------------------------
 
   # Dialog2 stand-in: logs its arguments; request_item (nib) answers with the
