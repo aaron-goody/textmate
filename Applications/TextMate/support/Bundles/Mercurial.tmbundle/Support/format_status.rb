@@ -219,36 +219,25 @@ js_functions = <<ENDJS #javascript
 						
 						TextMate.isBusy = false;
 					};
+					// the scripts ask first and exit with 1 when cancelled
 					hg_revert_confirm = function(filename,id,displayname){
-						the_filename    = filename;
-						the_id          = id;
-						the_displayname = displayname;
-						the_new_status  = '-';
 						TextMate.isBusy = true;
-						cmd = 'cd #{e_sh_js work_path};#{e_sh_js ENV['TM_BUNDLE_SUPPORT']}/revert_file.rb -hg=#{e_sh_js hg} -path=' + filename + ' -displayname=' + displayname;
-						myCommand = TextMate.system(cmd, function (task) { });
-						myCommand.onreadoutput = hg_output;
+						cmd = 'cd #{e_sh_js work_path};#{e_sh_js ENV['TM_BUNDLE_SUPPORT']}/revert_file.rb -hg=#{e_sh_js hg} -path=' + filename + ' -displayname=' + displayname + ' 2>&1';
+						TextMate.system(cmd, function (task) { hg_done(task, id, ' ', '#{mup.status_map(' ')}'); });
 					};
 					hg_remove = function(filename,id,displayname){
-						the_filename    = filename;
-						the_id          = id;
-						the_displayname = displayname;
-						the_new_status  = 'R';
 						TextMate.isBusy = true;
-						cmd = '#{e_sh_js ENV['TM_BUNDLE_SUPPORT']}/remove_file.rb -hg=#{e_sh_js hg} -path=' + filename + ' -displayname=' + displayname;
-						myCommand = TextMate.system(cmd, function (task) { });
-						myCommand.onreadoutput = hg_output;
+						cmd = 'cd #{e_sh_js work_path};#{e_sh_js ENV['TM_BUNDLE_SUPPORT']}/remove_file.rb -hg=#{e_sh_js hg} -path=' + filename + ' -displayname=' + displayname + ' 2>&1';
+						TextMate.system(cmd, function (task) { hg_done(task, id, 'R', '#{mup.status_map('R')}'); });
 					};
-					hg_output = function(str){
-						display_tail('info', 'info', str);
-						document.getElementById('status'+the_id).innerHTML = the_new_status;
-						if(the_new_status == '-'){document.getElementById('status'+the_id).className = 'status_col #{mup.status_map('-')}'};
-						if(the_new_status == 'R'){document.getElementById('status'+the_id).className = 'status_col #{mup.status_map('R')}'};
+					hg_done = function(task, id, statusString, className){
+						display_tail('info', 'info', task.outputString);
+						if(task.status == 0)
+						{
+							document.getElementById('status'+id).innerHTML = statusString;
+							document.getElementById('status'+id).className = 'status_col ' + className;
+						}
 						TextMate.isBusy = false;
-						the_filename    = null;
-						the_id          = null;
-						the_displayname = null;
-						the_new_status  = null;
 					};
 					finder_open = function(filename,id){
 						TextMate.isBusy = true;
