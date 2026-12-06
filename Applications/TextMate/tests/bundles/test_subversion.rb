@@ -669,3 +669,134 @@ class TestSubversion < Minitest::Test
     end
   end
 end
+
+# The same scripts against a real repository, when Subversion is installed
+# ($TM_SVN, or svn and svnadmin on PATH).
+class TestSubversionWithSvn < Minitest::Test
+  BUNDLE  = TestSubversion::BUNDLE
+  SUPPORT = TestSubversion::SUPPORT
+
+  SVN      = ENV['TM_SVN'] || [ *ENV['PATH'].split(':'), '/opt/homebrew/bin', '/usr/local/bin' ].map { |dir| File.join(dir, 'svn') }.find { |path| File.executable?(path) }
+  SVNADMIN = SVN && File.join(File.dirname(SVN), 'svnadmin')
+
+  def setup
+    skip 'Subversion not installed' unless SVN && File.executable?(SVNADMIN)
+    @dir  = File.realpath(Dir.mktmpdir('svn_real_test'))
+    @bin  = File.join(@dir, 'bin')
+    @work = File.join(@dir, 'wc')
+    FileUtils.mkdir_p(@bin)
+    fake('dialog', "#!/bin/sh\ncat >/dev/null\ncase \"$1\" in -a) echo 1;; esac\n") # progress windows
+    svn!(SVNADMIN, 'create', File.join(@dir, 'repo'))
+    svn!(SVN, 'checkout', "file://#{@dir}/repo", @work)
+    File.write(File.join(@work, 'file.txt'), "one\ntwo\n")
+    svn!(SVN, 'add', File.join(@work, 'file.txt'))
+    svn!(SVN, 'commit', '-m', 'Initial <import>', @work)
+    File.write(File.join(@work, 'file.txt'), "one\nTWO!\n")
+    svn!(SVN, 'commit', '-m', '', @work)
+    svn!(SVN, 'update', @work)
+  end
+
+  def teardown
+    FileUtils.rm_rf(@dir) if @dir
+  end
+
+  def env (extra = {})
+    {
+      'TM_BUNDLE_SUPPORT'    => SUPPORT,
+      'TM_SUPPORT_PATH'      => BundleSupportTest::SUPPORT,
+      'TM_BUNDLED_RUBY'      => RbConfig.ruby,
+      'PATH'                 => [ @bin, File.join(SUPPORT, 'bin'), File.join(BundleSupportTest::SUPPORT, 'bin'), ENV['PATH'] ].join(':'),
+      'TM_SVN'               => SVN,
+      'DIALOG'               => File.join(@bin, 'dialog'),
+      'TM_THEME_PATH'        => File.join(BundlesTest::DIR, 'Themes.tmbundle', 'Support', 'web-themes'),
+      'HOME'                 => @dir,
+      'LC_CTYPE'             => 'en_US.UTF-8',
+      'LC_ALL'               => nil,
+      # svn waits up to a second after changing working files so timestamps
+      # differ; skip that (the tests give every change a new file size instead)
+      'SVN_I_LOVE_CORRUPTED_WORKING_COPIES_SO_DISABLE_SLEEP_FOR_TIMESTAMPS' => 'yes',
+      'TM_FILEPATH'          => File.join(@work, 'file.txt'),
+      'TM_DIRECTORY'         => @work,
+      'TM_PROJECT_DIRECTORY' => @work,
+      'TM_SELECTED_FILES'    => nil,
+    }.merge(extra)
+  end
+
+  def svn! (*cmd)
+    out, status = Open3.capture2e(env, *cmd)
+    raise "#{cmd.join(' ')} failed:\n#{out}" unless status.success?
+    out
+  end
+
+  def fake (name, script)
+    File.write(File.join(@bin, name), script)
+    File.chmod(0755, File.join(@bin, name))
+  end
+
+  def run_script (script, *args, stdin: '', extra: {})
+    Open3.capture3(env(extra), RbConfig.ruby, '--', File.join(SUPPORT, script), *args, stdin_data: stdin, chdir: @work)
+  end
+
+  def test_status_log_info_blame
+    File.write(File.join(@work, 'file.txt'), "one\nTWO\nthree\n")
+    File.write(File.join(@work, 'new file.txt'), "new\n")
+    out, err, status = run_script('bin/status.rb', @work)
+    assert_equal 205, status.exitstatus, err
+    assert_match(%r{<td class="status_col modified">M</td>}, out)
+    assert_match(%r{<td class="status_col unversioned">\?</td>}, out)
+
+    out, err, status = run_script('bin/log.rb', File.join(@work, 'file.txt'))
+    assert_equal 205, status.exitstatus, err
+    assert_includes out, 'Initial &lt;import>'
+    assert_match(%r{<th>Message:</th>\s*<td class="msg_field">\s*</td>}, out) # the empty message
+    assert_match(/<td>\d{4}-\d\d-\d\d \d\d:\d\d:\d\d [-+]\d{4} \(\w{3}, /, out)
+
+    out, err, status = run_script('bin/info.rb', File.join(@work, 'file.txt'))
+    assert_equal 205, status.exitstatus, err
+    assert_includes out, '<h3>file.txt (r2)</h3>'
+
+    out, err, status = run_script('bin/blame.rb', File.join(@work, 'file.txt'), extra: { 'TM_LINE_NUMBER' => '1' })
+    assert_equal 205, status.exitstatus, err
+    assert_includes out, '<tr title="Initial &lt;import&gt;">'
+    assert_includes out, '>TWO!</td>'
+
+    svn_status, = Open3.capture2(env, SVN, 'status', @work)
+    out, err, status = run_script('format_status.rb', '--status', stdin: svn_status, extra: { 'WorkPath' => @work })
+    assert status.success?, err
+    assert_includes out, '>file.txt</a>'
+    assert_includes out, '>new file.txt</a>'
+  end
+
+  def test_update_conflict_and_resolve
+    other = File.join(@dir, 'other')
+    svn!(SVN, 'checkout', "file://#{@dir}/repo", other)
+    File.write(File.join(other, 'file.txt'), "one\nzwei!!!\n")
+    svn!(SVN, 'commit', '-m', 'Theirs', other)
+    File.write(File.join(@work, 'file.txt'), "one\nmine!!\n")
+
+    out, err, status = run_script('bin/update.rb', @work, extra: { 'LC_MESSAGES' => 'de_DE.UTF-8' })
+    assert_equal 205, status.exitstatus, err
+    assert_includes out, 'Updated to r3'
+    assert_includes out, '<td class="status_col conflicted">C</td>'
+
+    fake('opendiff', "#!/bin/sh\nfor arg in \"$@\"; do printf '%s\\n' \"$arg\"; done > \"#{@dir}/opendiff.args\"\n")
+    _, err, status = run_script('bin/filemerge.rb', File.join(@work, 'file.txt'))
+    assert status.success?, err
+    file = File.join(@work, 'file.txt')
+    assert_equal [ "#{file}.r3", "#{file}.mine", '-ancestor', "#{file}.r2", '-merge', file ], File.read(File.join(@dir, 'opendiff.args')).split("\n")
+
+    fake('dialog', "#!/bin/sh\ncat >/dev/null\n")
+    _, err, status = run_script('bin/resolved.rb', file)
+    assert status.success?, err
+    assert_equal '', svn!(SVN, 'status', '-q', @work).lines.grep(/^C/).join
+  end
+
+  def test_commit
+    File.write(File.join(@work, 'file.txt'), "changed\n")
+    fake('commit_window', "#!/bin/sh\necho \"-m 'From the bundle'\"\n")
+    out, err, status = run_script('bin/commit.rb', '--output=plaintext', @work, extra: { 'CommitWindow' => File.join(@bin, 'commit_window') })
+    assert status.success?, err
+    assert_includes out, 'Committed revision 3.'
+    assert_includes svn!(SVN, 'log', '-r', '3', @work), 'From the bundle'
+  end
+end
