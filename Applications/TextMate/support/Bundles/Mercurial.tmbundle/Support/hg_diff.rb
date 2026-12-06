@@ -29,7 +29,7 @@ module Mercurial
                   puts "===================================================================\n"
                   
                   if revs[1]
-                     puts "diff of revs " + revs[0] + " (#{$1})" + " and " + revs[1] + " (#{$2})" 
+                     puts "diff of revs " + revs[0] + " (#{$1})" + " and " + revs[1] + " (#{$3})" 
                   elsif revs[0] == 'tip'
                      puts "diff with tip (#{$1})"
                   elsif revs.empty?

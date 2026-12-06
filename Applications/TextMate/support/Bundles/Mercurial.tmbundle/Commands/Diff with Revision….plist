@@ -10,44 +10,7 @@
 
 export WorkPath="$TM_DIRECTORY"
 cd "$TM_DIRECTORY"
-
-revs=$("$TM_HG" log -q "$TM_FILEPATH" \
-	2&gt; &gt;(CocoaDialog progressbar --indeterminate \
-		--title "Diff Revisions…" \
-		--text "Retrieving List of Revisions…" \
-	))
-
-revs=`osascript&lt;&lt;END
-	set AppleScript's text item delimiters to {"\n","\r"}
-	tell app "SystemUIServer"
-		activate
-		set ourList to (every text item of "$revs")
-		if the count of items in ourList is 0 then
-			display dialog "No older revisions of file '$(basename "$TM_FILEPATH")' found" buttons ("OK")
-			set the result to false
-		else
-			choose from list ourList with prompt "Diff '$(basename "$TM_FILEPATH")' with older revision:"
-		end if
-	end tell
-END`
-
-# exit if user canceled
-if [[ $revs = "false" ]]; then
-	osascript -e 'tell app "TextMate" to activate' &amp;&gt;/dev/null &amp;	exit_discard
-fi
-
-
-revs=`echo "$revs" | tr '\r' '\n' | cut -d ":" -f 1`
-revs=( $revs )
-
-tmruby -I "$TM_BUNDLE_SUPPORT/" &lt;&lt;END
-	if ENV['TM_HG_EXT_DIFF']
-		require 'hg_extdiff'
-	else
-		require 'hg_diff'
-	end
-	Mercurial::diff_active_file("-r${revs[0]#r}", "Diff With Revision…")
-END
+tmruby -- "$TM_BUNDLE_SUPPORT/hg_revisions.rb" diff
 </string>
 	<key>input</key>
 	<string>none</string>

@@ -181,4 +181,143 @@ class TestMercurial < Minitest::Test
     out, = run_script('hg_show_help.rb')
     assert_includes out, 'Hg Bundle Help'
   end
+
+  # ---- commands, run like TextMate does ----------------------------------
+
+  # Dialog2 stand-in: logs its arguments; request_item (nib) answers with the
+  # queued items, alerts with the first button.
+  FAKE_DIALOG = <<~'RUBY'
+    require "#{ENV['TM_SUPPORT_PATH']}/lib/osx/plist"
+    File.open(ENV['HG_TEST_DIALOG_LOG'], 'a') { |f| f.puts ARGV.join(' ') }
+    case ARGV[0]
+    when 'nib'
+      if ARGV[1] == '--load'
+        print 'token'
+      else
+        queue = File.readlines(ENV['HG_TEST_DIALOG_QUEUE'], chomp: true)
+        File.write(ENV['HG_TEST_DIALOG_QUEUE'], queue.drop(1).map { |line| "#{line}\n" }.join)
+        answer = queue.first.to_s
+        print({ 'eventInfo' => answer.empty? ? {} : { 'returnArgument' => [ answer ] } }.to_plist)
+      end
+    when 'alert' then print({ 'buttonClicked' => 0 }.to_plist)
+    end
+  RUBY
+
+  # hg stand-in for the revision commands: three revisions of file.txt.
+  FAKE_HG = <<~'SH'
+    #!/bin/sh
+    printf '%s|' "$@" >> "$HG_TEST_LOG"; echo "HGPLAIN=$HGPLAIN" >> "$HG_TEST_LOG"
+    case "$1" in
+      log)    printf '2\t2222aaaa\t2012-01-03\tbob\tFix “things”\n1\t1111aaaa\t2012-01-02\talice\tSecond\n0\t0000aaaa\t2012-01-01\talice\tInitial\n' ;;
+      cat)    printf 'old <content>\n' ;;
+      diff)   printf 'diff -r 1111aaaa -r 2222aaaa file.txt\n--- a/file.txt\n+++ b/file.txt\n@@ -1 +1 @@\n-a\n+b\n' ;;
+      revert) ;;
+    esac
+  SH
+
+  # The command (property list) with the given name.
+  def command (name)
+    @commands ||= Dir.glob(File.join(BUNDLE, 'Commands', '*')).map { |path| OSX::PropertyList.load(File.binread(path)) }
+    # (some names are indented with U+202F)
+    @commands.find { |item| item['name'].sub(/\A[[:space:]]+/, '') == name } or flunk "no command #{name}"
+  end
+
+  def run_command (name, answers: [], extra: {})
+    File.write(File.join(@dir, 'command'), command(name)['command'])
+    File.chmod(0755, File.join(@dir, 'command'))
+    File.write(File.join(@bin, 'dialog'), "#!#{RbConfig.ruby}\n#{FAKE_DIALOG}")
+    File.chmod(0755, File.join(@bin, 'dialog'))
+    File.write(File.join(@dir, 'dialog.queue'), answers.map { |answer| "#{answer}\n" }.join)
+    env = env({
+      'TM_SUPPORT_PATH'      => BundleSupportTest::SUPPORT,
+      'DIALOG'               => File.join(@bin, 'dialog'),
+      'TM_MATE'              => File.join(@bin, 'mate'),
+      'HG_TEST_DIALOG_QUEUE' => File.join(@dir, 'dialog.queue'),
+      'HG_TEST_DIALOG_LOG'   => File.join(@dir, 'dialog.log'),
+      'HG_TEST_LOG'          => File.join(@dir, 'hg.log'),
+      'TM_FILENAME'          => 'file.txt',
+      'RUBYOPT'              => '-W:deprecated',
+    }.merge(extra))
+    out, err, status = Open3.capture3(env, File.join(@dir, 'command'), chdir: @work)
+    [ out, err, status ]
+  end
+
+  def dialog_log
+    File.exist?(File.join(@dir, 'dialog.log')) ? File.read(File.join(@dir, 'dialog.log')) : ''
+  end
+
+  def hg_calls
+    File.readlines(File.join(@dir, 'hg.log'), chomp: true)
+  end
+
+  def item (rev)
+    { '2' => '2:2222aaaa  2012-01-03  bob — Fix “things”', '1' => '1:1111aaaa  2012-01-02  alice — Second', '0' => '0:0000aaaa  2012-01-01  alice — Initial' }[rev]
+  end
+
+  def test_diff_with_revision
+    fake('hg', FAKE_HG)
+    out, err, status = run_command('Diff with Revision…', answers: [ item('1') ])
+    assert status.success?, err
+    assert_empty err
+    assert_includes out, "diff with revision 1(1111aaaa)"
+    assert_includes out, "-a\n+b\n"
+    assert_match(/^nib --load .*RequestItem\.nib/, dialog_log)
+    assert_includes dialog_log, 'Fix “things”'
+    assert_equal "log|--template|{rev}\\t{node|short}\\t{date|shortdate}\\t{author|person}\\t{desc|firstline}\\n|--|#{@work}/file.txt|HGPLAIN=1", hg_calls.first
+    assert_match(/^diff\|-r1\|/, hg_calls.last)
+    refute_match(/CocoaDialog|osascript|SystemUIServer/, command('Diff with Revision…')['command'])
+  end
+
+  def test_diff_revisions
+    fake('hg', FAKE_HG)
+    out, err, status = run_command('Diff Revisions…', answers: [ item('2'), item('0') ])
+    assert status.success?, err
+    assert_includes out, 'diff of revs 0 (1111aaaa) and 2 (2222aaaa)'
+    assert_match(/^diff\|-r0\|-r2\|/, hg_calls.last)
+    refute_includes dialog_log.lines.last(2).join, '2:2222aaaa' # the second list leaves out the first choice
+  end
+
+  def test_revision_commands_cancelled
+    fake('hg', FAKE_HG)
+    [ 'Diff with Revision…', 'Diff Revisions…', 'Revert to Revision…', 'View Revision…' ].each do |name|
+      File.write(File.join(@dir, 'hg.log'), '')
+      out, err, status = run_command(name, answers: [ '' ])
+      assert_equal 200, status.exitstatus, "#{name}: #{err}" # exit_discard
+      assert_empty out, name
+      assert_equal 1, hg_calls.size, "#{name} ran hg after cancelling: #{hg_calls}"
+    end
+  end
+
+  def test_revision_commands_without_history
+    fake('hg', "#!/bin/sh\nexit 0\n")
+    out, err, status = run_command('View Revision…')
+    assert_equal 200, status.exitstatus, err
+    assert_empty out
+    assert_match(/^alert .*No Revisions/, dialog_log)
+  end
+
+  def test_revert_to_revision
+    fake('hg', FAKE_HG)
+    out, err, status = run_command('Revert to Revision…', answers: [ item('1') ], extra: { 'TM_SELECTED_FILES' => "'#{@work}/file.txt' '#{@work}/a b.txt'" })
+    assert status.success?, err
+    assert_equal "Reverted “file.txt”, “a b.txt” to revision 1.\n", out
+    assert_equal "revert|-r|1|--|#{@work}/file.txt|#{@work}/a b.txt|HGPLAIN=1", hg_calls.last
+  end
+
+  def test_view_revision
+    fake('hg', FAKE_HG)
+    fake('mate', "#!/bin/sh\nfor arg in \"$@\"; do printf '%s\\n' \"$arg\"; done > \"#{@dir}/mate.args\"\nfor last; do :; done; cp \"$last\" \"#{@dir}/mate.content\"\n")
+    out, err, status = run_command('View Revision…', answers: [ item('0') ])
+    assert status.success?, err
+    assert_empty out
+    args_file = File.join(@dir, 'mate.content') # written last
+    50.times { break if File.exist?(args_file); sleep 0.1 }
+    args = File.read(File.join(@dir, 'mate.args')).split("\n")
+    assert_equal [ '--wait', '--name', 'file.txt (r0)' ], args[0..2]
+    assert_equal 'file.txt', File.basename(args[3])
+    refute args[3].start_with?('/tmp/rev')
+    assert_equal "old <content>\n", File.read(File.join(@dir, 'mate.content'))
+    20.times { break unless File.exist?(File.dirname(args[3])); sleep 0.1 }
+    refute File.exist?(File.dirname(args[3])), 'temporary directory left behind'
+  end
 end
