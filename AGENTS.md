@@ -10,6 +10,16 @@ Notes for agents working on this TextMate fork. Upstream (`textmate/textmate`) h
 - Output goes to `~/build/textmate/{release,debug}/`, not the repo. Clean with `ninja -t clean`.
 - Build targets are declared in `*/default.rave`, not Xcode projects; editing those reruns rave on the next ninja call
 - Never run two `ninja` processes at once in this checkout (e.g. parallel agents): they share `.ninja_log`/`.ninja_deps` and the build dir. Use a separate worktree + `-b` builddir instead.
+- The first `ninja TextMate` also builds the embedded Ruby (about 1–2 minutes, needs network access for the source tarballs); see "Embedded Ruby".
+
+## Embedded Ruby
+- TextMate.app contains its own Ruby in `Contents/SharedSupport/Ruby` (`bin/ruby`, `lib/ruby/…`, about 38 MB) for bundle commands; `TM_BUNDLED_RUBY` (`Applications/TextMate/resources/Default.tmProperties`) points at it.
+- `bin/build_ruby «dest» «workdir»` builds it: Ruby, OpenSSL and libyaml from release tarballs pinned by SHA-256, in an empty environment (no Homebrew, no asdf). OpenSSL and libyaml are linked statically into their extensions; zlib and libffi are the system's. Root certificates come from macOS (`/etc/ssl/cert.pem`). No YJIT/ZJIT. The tree is relocatable (`--enable-load-relative`) and pruned (no headers, docs, `rbs`/`debug`/`typeprof`; only `ruby` and `gem` in `bin`).
+- To update a version: change `*_VERSION` and `*_SHA256` at the top of `bin/build_ruby` (checksums from the project's release announcement), run `ninja TextMate` and `ninja TextMate/check_ruby`. A new Ruby minor version changes paths such as `lib/ruby/4.0.0`, nothing in the repo hardcodes them.
+- Build integration is the `embed bin/build_ruby "SharedSupport/Ruby" "bin/ruby"` line in `Applications/TextMate/default.rave` (documented at `Target.embedded` in `bin/rave`): the script's output goes to `«builddir»/_Embed/build_ruby` (shared by debug and release; downloads and `build.log` in `build_ruby.work` next to it), then `bin/embed_tree` copies it into the app and signs each Mach-O file before the app is signed. Ninja reruns the script only when `bin/build_ruby` changes, and the script itself does nothing if its content (not just its mtime) is what the tree was built from. Force a rebuild by deleting `«builddir»/_Embed`.
+- Signing: everything gets the hardened runtime. With the ad-hoc identity (`CS_IDENTITY "-"`) `ruby` also gets the `disable-library-validation` entitlement, because ad-hoc signatures have no Team ID and library validation would reject Ruby's own extensions; with a real identity it gets no entitlements. Gems with native extensions that a user compiles are therefore not loadable in a properly signed build — by design, see "No native code" below.
+- Gems: RubyGems is patched via `rubygems/defaults/operating_system.rb` (written by `bin/build_ruby`) to use `~/Library/Application Support/TextMate/Ruby/«abi»` instead of `~/.gem`, and to install there by default, so nothing writes into the signed app bundle.
+- `ninja TextMate/check_ruby` (`bin/check_ruby path/to/TextMate.app`, also part of `ninja test`) verifies all of the above on the built app: linkage (system libraries only), signatures, running from a copy in another location through `tmruby` with a hostile Ruby environment.
 
 ## Tests
 - `ninja test` builds and runs every suite; only suites whose binary changed or that last failed are rerun (`.passed` stamp files).
@@ -26,13 +36,16 @@ Notes for agents working on this TextMate fork. Upstream (`textmate/textmate`) h
 - Ninja can't express `|` in paths: bundle item file names use `¦` instead (items are identified by UUID, not file name).
 - Load order (`Frameworks/bundles/src/locations.cc`): user dir → Pristine Copy → app `SharedSupport` → `Managed` → `/Library`. First non-delta copy of a UUID wins, so the app's copies eclipse downloaded ones.
 - Ruby in bundles: infrastructure scripts use `#!/usr/bin/env tmruby` (Bundle Support `bin/tmruby`, runs `$TM_BUNDLED_RUBY`, the Ruby embedded in the app). Commands that run the user's code use `${TM_RUBY:-ruby}`. `ruby18`/`ruby20` are compatibility shims forwarding to `tmruby` (ruby18 strips `-K`/`-U`).
+- `tmruby` unsets `RUBYOPT`, `RUBYLIB`, `GEM_HOME`, `GEM_PATH`, `BUNDLE_GEMFILE` etc. so the embedded Ruby ignores the user's Ruby setup. Child processes inherit that: a `tmruby` script that launches the user's Ruby will not pass those variables on.
+- Available to `tmruby` scripts: the standard library and the default/bundled gems (json, yaml, openssl, net/http, rexml, csv, ostruct, base64, logger, minitest, …). Not available: gems from the user's Ruby.
 - No native code in shipped bundles (no Ruby C extensions, no helper binaries we don't build ourselves) — signing + arm64-only.
 - Tests: `ninja TextMate/ruby_test` (also part of `ninja test`) runs minitest files in `Applications/TextMate/tests/bundle_support/test_*.rb` (`helper.rb` sets `TM_SUPPORT_PATH` etc.). Run directly: `ruby -w bin/run_ruby_tests Applications/TextMate/tests/bundle_support/test_*.rb`. `test_load.rb` requires every lib under `ruby -w` and fails on any warning.
   - `tests/bundles/` covers every shipped bundle: `test_ruby_sources.rb` checks all Ruby (Support scripts + inline command scripts) compiles warning-free, uses no removed APIs, and no `ruby18`/`ruby20`; bundles not yet ported are skipped via `PENDING` in `tests/bundles/helper.rb`. Per-bundle behavior tests go in `tests/bundles/test_«bundle».rb`.
 - Ruby 4 pitfalls seen so far: `ERB.new(str, 0, '-')` → `ERB.new(str, trim_mode: '-')`; `require 'cgi'` is gone (use `cgi/escape`); `Kernel#open("|cmd")` is gone (use `IO.popen([cmd, *args])`); string literals are "chilled" (mutating them or setting ivars on them warns — use `+''`); backtraces quote with `'…'` not `` `…' ``; byte-wise `each_byte` + `\xNN` regex string handling must become character-based.
 
 ## Known issues
-- The built app links Homebrew's capnp dylibs from /opt/homebrew, so it is not self-contained.
+- The built app links Homebrew's capnp dylibs from /opt/homebrew, so it is not self-contained (the embedded Ruby is). With ad-hoc signing this also means `Contents/MacOS/tm_query` cannot start: it is signed with the hardened runtime but without entitlements, so library validation rejects Homebrew's dylibs.
+- Ninja re-signs the standalone tools (mate, tm_query, …) and therefore the app on every run, even when nothing changed, so `ninja test` always reruns `check_ruby`.
 - Builds are arm64-only (intentionally; no Intel support planned). Universal builds and notarization were configured in `local-orig.rave` (upstream author's Nix-based release setup).
 - Bundles not shipped in the app are still downloaded from upstream's index (api.textmate.org) into `~/Library/Application Support/TextMate/Managed/Bundles`; many use `ruby18` and some ship Intel-only helpers. The owner ports their own bundles separately.
 
