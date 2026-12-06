@@ -48,7 +48,6 @@ def shorten_path(path)
 	end
 end
 
-rescan_project = %Q|osascript &>/dev/null -e 'tell app "SystemUIServer" to activate' -e 'tell app "TextMate" to activate'|
 hg = ENV['TM_HG'] || 'hg'
 hg = `which hg`.chomp unless hg[0] == ?/
 
@@ -187,8 +186,8 @@ js_functions = <<ENDJS #javascript
 					// the filename passed in to the following functions is already properly shell escaped
                diff_to_mate = function(filename,id){
                   TextMate.isBusy = true;
-                  tmp = '/tmp/hg_diff_to_mate' + id + '.diff'
-                  cmd = 'cd #{e_sh_js work_path};#{e_sh_js hg} 2>&1 diff ' + filename + ' >' + tmp + ' && open -a TextMate ' + tmp
+                  // straight into a new document; a temp file would need cleaning up
+                  cmd = 'cd #{e_sh_js work_path};#{e_sh_js hg} diff ' + filename + ' 2>&1 | "$TM_MATE" --no-wait --type source.diff --name "$(basename ' + filename + ').diff"'
                   document.getElementById('commandOutput').innerHTML += TextMate.system(cmd, null).outputString + ' \\n'
                   TextMate.isBusy = false;
                };

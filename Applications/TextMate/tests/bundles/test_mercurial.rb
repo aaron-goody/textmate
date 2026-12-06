@@ -2,6 +2,7 @@ require_relative 'helper'
 require 'fileutils'
 require 'tmpdir'
 require 'erb'
+require 'cgi/escape'
 
 # Mercurial bundle: the Support scripts turn hg output into HTML. hg itself is
 # replaced by a fake script that replays captured output, so these tests run
@@ -106,6 +107,27 @@ class TestMercurial < Minitest::Test
     assert_match(/hg_revert\(&quot;.*added\.txt&quot;,3,/, out)
     assert_includes out, "tmruby -- "
     assert_includes out, '>file.txt</a>'
+  end
+
+  # Run the shell command a JavaScript function of an HTML page builds
+  # (`cmd = '…' + filename + '…'`), as TextMate.system would.
+  def run_page_command (html, function, filename, env = {})
+    js = html[/#{function} = function\(.*?\n(.*?)\n\s*\};/m, 1] or flunk "no #{function}"
+    expr = js[/^\s*cmd = (.*)$/, 1] or flunk "no cmd in #{function}"
+    cmd = expr.scan(/'((?:[^'\\]|\\.)*)'|(filename)/).map { |str, var| var ? filename : str.gsub(/\\(.)/, '\1') }.join
+    Open3.capture3(self.env(env), '/bin/bash', '-c', cmd)
+  end
+
+  def test_status_diff_button
+    out, = run_script('format_status.rb', stdin: "M file.txt\n", args: [ '--status' ])
+    refute_match(%r{/tmp/|open -a|osascript|SystemUIServer}, out)
+    fake('hg', "#!/bin/sh\necho \"$*\" > \"#{@dir}/hg.args\"\nprintf 'diff -r 0 file.txt\\n-a\\n+b\\n'\n")
+    fake('mate', "#!/bin/sh\necho \"$*\" > \"#{@dir}/mate.args\"\ncat > \"#{@dir}/mate.stdin\"\n")
+    _, err, status = run_page_command(CGI.unescapeHTML(out), 'diff_to_mate', "'#{@work}/file.txt'", 'TM_MATE' => File.join(@bin, 'mate'))
+    assert status.success?, err
+    assert_equal "diff #{@work}/file.txt\n", File.read(File.join(@dir, 'hg.args'))
+    assert_equal "--no-wait --type source.diff --name file.txt.diff\n", File.read(File.join(@dir, 'mate.args'))
+    assert_equal "diff -r 0 file.txt\n-a\n+b\n", File.read(File.join(@dir, 'mate.stdin'))
   end
 
   def test_status_without_changes
