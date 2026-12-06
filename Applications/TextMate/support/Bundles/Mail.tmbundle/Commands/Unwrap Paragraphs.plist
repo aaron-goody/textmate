@@ -5,7 +5,7 @@
 	<key>beforeRunningCommand</key>
 	<string>nop</string>
 	<key>command</key>
-	<string>#!/usr/bin/env ruby18
+	<string>#!/usr/bin/env tmruby
 
 def quote_level (line)
   /^[&gt; ]*/.match(line.to_s)[0].count "&gt;"
@@ -21,7 +21,7 @@ def reformat_lines (lines)
   indent + non_quoted.join(" ")
 end
 
-lines = STDIN.read.to_a
+lines = STDIN.read.lines
 
 cur_qlevel = 0
 par_bounds = [ 0 ]
