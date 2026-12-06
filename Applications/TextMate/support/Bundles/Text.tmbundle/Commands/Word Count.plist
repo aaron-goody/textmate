@@ -5,9 +5,7 @@
 	<key>beforeRunningCommand</key>
 	<string>nop</string>
 	<key>command</key>
-	<string>#!/usr/bin/env ruby18 -wKU
-require 'jcode'
-
+	<string>#!/usr/bin/env tmruby -w
 FIGURES      = "0123456789"
 FIGURE_SPACE = [0x2007].pack("U")
 THIN_SPACE   = [0x2009].pack("U")
@@ -19,12 +17,12 @@ end
 counts = `wc -lwm`.scan(/\d+/)
 counts[0] = counts[0].to_i + 1 # increase one to the line count
 
-fig_cnt = counts.map { |num| pretty(num).jcount(FIGURES) }.max
-spc_cnt = counts.map { |num| pretty(num).jcount(THIN_SPACE) }.max
+fig_cnt = counts.map { |num| pretty(num).count(FIGURES) }.max
+spc_cnt = counts.map { |num| pretty(num).count(THIN_SPACE) }.max
 
 %w[ line word character ].each do |unit|
   cnt    = pretty(counts.shift)
-  prefix = FIGURE_SPACE * (fig_cnt - cnt.jcount(FIGURES)) + THIN_SPACE * (spc_cnt - cnt.jcount(THIN_SPACE))
+  prefix = FIGURE_SPACE * (fig_cnt - cnt.count(FIGURES)) + THIN_SPACE * (spc_cnt - cnt.count(THIN_SPACE))
   plural = cnt.tr('^0123456789', '').to_i != 1 ? 's' : ''
   printf(" %s%s %s%s\n", prefix, cnt, unit, plural)
 end

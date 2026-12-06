@@ -5,7 +5,7 @@
 	<key>beforeRunningCommand</key>
 	<string>nop</string>
 	<key>command</key>
-	<string>#!/usr/bin/env ruby18 -wKU
+	<string>#!/usr/bin/env tmruby -w
 
 # If there’s a selection, output that twice (as a snippet)
 # leaving the duplicate as the new selected text.
@@ -20,7 +20,7 @@ if ENV['TM_SELECTED_TEXT'] != nil
 	TextMate.exit_insert_snippet(e_sn(ENV['TM_SELECTED_TEXT']) + "${0:" + e_snp(ENV['TM_SELECTED_TEXT']) + "}")
 else
 	col   = ENV['TM_LINE_INDEX'].to_i
-	TextMate.exit_insert_text(ENV['TM_CURRENT_LINE'][col..-1] + "\n" + ENV['TM_CURRENT_LINE'][0...col])
+	TextMate.exit_insert_text(ENV['TM_CURRENT_LINE'].byteslice(col..-1) + "\n" + ENV['TM_CURRENT_LINE'].byteslice(0...col))
 end</string>
 	<key>fallbackInput</key>
 	<string>none</string>
