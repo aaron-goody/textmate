@@ -20,10 +20,18 @@ Notes for agents working on this TextMate fork. Upstream (`textmate/textmate`) h
 - Tests must not depend on the developer's environment: e.g. pin the git branch (`git -c init.defaultBranch=master init`), and ignore `com.apple.*` xattrs (macOS adds `com.apple.provenance` to new files).
 - `ninja TextMate/check_arch` (or `bin/check_arch [--strict] path…`) audits Mach-O files: error if no arm64 slice (needs Rosetta), warning (error with `--strict`) if Intel/PPC slices are present. Goal: ship no Intel code — Apple is ending Rosetta.
 
+## Bundles shipped in the app
+- Bundles we maintain live in `Applications/TextMate/support/Bundles/` and are copied to `TextMate.app/Contents/SharedSupport/Bundles`. Bundle Support (provides `$TM_SUPPORT_PATH`) is vendored from upstream `textmate/bundle-support.tmbundle` (see the "Vendor Bundle Support" commit for the base revision) and is being ported off Ruby 1.8 and Intel-only binaries.
+- Load order (`Frameworks/bundles/src/locations.cc`): user dir → Pristine Copy → app `SharedSupport` → `Managed` → `/Library`. First non-delta copy of a UUID wins, so the app's copies eclipse downloaded ones.
+- Ruby in bundles: infrastructure scripts use `#!/usr/bin/env tmruby` (Bundle Support `bin/tmruby`, runs `$TM_BUNDLED_RUBY`, the Ruby embedded in the app). Commands that run the user's code use `${TM_RUBY:-ruby}`. `ruby18`/`ruby20` are compatibility shims forwarding to `tmruby` (ruby18 strips `-K`/`-U`).
+- No native code in shipped bundles (no Ruby C extensions, no helper binaries we don't build ourselves) — signing + arm64-only.
+- Tests: `ninja TextMate/ruby_test` (also part of `ninja test`) runs minitest files in `Applications/TextMate/tests/bundle_support/test_*.rb` (`helper.rb` sets `TM_SUPPORT_PATH` etc.). Run directly: `ruby -w bin/run_ruby_tests Applications/TextMate/tests/bundle_support/test_*.rb`. `test_load.rb` requires every lib under `ruby -w` and fails on any warning.
+- Ruby 4 pitfalls seen so far: `ERB.new(str, 0, '-')` → `ERB.new(str, trim_mode: '-')`; `require 'cgi'` is gone (use `cgi/escape`); `Kernel#open("|cmd")` is gone (use `IO.popen([cmd, *args])`); string literals are "chilled" (mutating them or setting ivars on them warns — use `+''`); backtraces quote with `'…'` not `` `…' ``; byte-wise `each_byte` + `\xNN` regex string handling must become character-based.
+
 ## Known issues
 - The built app links Homebrew's capnp dylibs from /opt/homebrew, so it is not self-contained.
 - Builds are arm64-only (intentionally; no Intel support planned). Universal builds and notarization were configured in `local-orig.rave` (upstream author's Nix-based release setup).
-- Bundles are not in this repo: the app downloads them from upstream's index (api.textmate.org) into `~/Library/Application Support/TextMate/Managed/Bundles`. Many bundle commands use `#!/usr/bin/env ruby18`, a Bundle Support shim that downloads an x86_64-only Ruby 1.8.7; several bundles also ship Intel-only helpers (CocoaDialog, tidy, pretty_plist, par, Ruby 1.8 C extensions).
+- Bundles not shipped in the app are still downloaded from upstream's index (api.textmate.org) into `~/Library/Application Support/TextMate/Managed/Bundles`; many use `ruby18` and some ship Intel-only helpers (tidy, pretty_plist, par, …). The owner ports their own bundles separately.
 
 ## Code style
 - C++/ObjC++: tabs, tab width 3; `*.h` are ObjC++
