@@ -7,10 +7,10 @@
 	<key>command</key>
 	<string>#!/bin/bash
 
-TPY=${TM_PYTHON:-python}
+TPY=${TM_PYTHON:-python3}
 
 echo '&lt;html&gt;&lt;body&gt;'
-"$TPY" "${TM_BUNDLE_SUPPORT}/browse_pydocs.py"
+PYTHONDONTWRITEBYTECODE=1 "$TPY" "${TM_BUNDLE_SUPPORT}/browse_pydocs.py"
 echo '&lt;/body&gt;&lt;/html&gt;'</string>
 	<key>input</key>
 	<string>none</string>

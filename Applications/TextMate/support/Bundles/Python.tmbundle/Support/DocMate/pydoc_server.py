@@ -1,39 +1,32 @@
-import os
-import time
+"""
+pydoc_server.py «port» «timeout»
+
+Serves pydoc’s HTML documentation on localhost:«port» until no request has
+been made for «timeout» seconds.
+"""
+
 import pydoc
-import new
+import sys
+import time
 
-def serve_until_quit(self):
-    import select
-    self.quit = False
-    while not self.quit:
-        rd, wr, ex = select.select([self.socket.fileno()], [], [], 1)
-        if rd:
-            self.last_request = time.time()
-            self.handle_request()
 
-server = None
-def serve(port, timeout=0):
-    global started, server
-    started = 0
-    import threading
-    def ready(s):
-        global started, server
-        server = s
-        # monkey-patch the serve_until_quit method.
-        server.last_request = time.time()
-        server.serve_until_quit = new.instancemethod(serve_until_quit, server, server.__class__)
-        started = time.time()
-    def quit(event=None):
-        global server
-        server.quit = 1
-    threading.Thread(target=pydoc.serve, args=(port, ready)).start()
-    while not started:
-        time.sleep(0.1)
-    while time.time() < server.last_request + timeout:
-        time.sleep(timeout)
-    quit()
+def serve(port, timeout):
+    last_request = [time.time()]
 
-if __name__ == '__main__':
-    import sys
+    def handler(url, content_type="text/html"):
+        last_request[0] = time.time()
+        return pydoc._url_handler(url, content_type)
+
+    server = pydoc._start_server(handler, hostname="localhost", port=port)
+    if server.error:
+        sys.exit("pydoc server: %s" % server.error)
+    try:
+        while server.serving and time.time() < last_request[0] + timeout:
+            time.sleep(1)
+    finally:
+        if server.serving:
+            server.stop()
+
+
+if __name__ == "__main__":
     serve(int(sys.argv[1]), int(sys.argv[2]))

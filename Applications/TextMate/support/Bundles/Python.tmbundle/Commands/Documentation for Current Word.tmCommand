@@ -8,58 +8,60 @@
 	<string>#!/bin/bash
 [[ -f "${TM_SUPPORT_PATH}/lib/bash_init.sh" ]] &amp;&amp; . "${TM_SUPPORT_PATH}/lib/bash_init.sh"
 
-# set up TM_FIRST_LINE containing the first line of the script.
-read first_line
-0&lt;&amp;- # close STDIN
+# The documentation is for the Python that runs the script: TM_PYTHON, the
+# script’s #! line, or python3.
+read -r first_line
+exec 0&lt;&amp;- # close STDIN
 export TM_FIRST_LINE="$first_line"
+python=python3
+if [[ -n "$TM_PYTHON" ]]; then
+	python=$(printf '%q' "$TM_PYTHON")
+elif [[ "$first_line" =~ ^#!(.+)$ ]] &amp;&amp; eval "${BASH_REMATCH[1]}" "-c 'import sys; sys.exit(sys.version_info &lt; (3,))'" &amp;&gt;/dev/null; then
+	python=${BASH_REMATCH[1]}
+fi
 
-export PYTHONPATH="$TM_BUNDLE_SUPPORT/DocMate"
-export PYTHONPATH="$TM_SUPPORT_PATH/lib:$PYTHONPATH"
-
-/usr/bin/env python -S - &lt;&lt;PYTHON
-# coding: UTF-8
-import sys
-from sys import exit
-
+# no bytecode caches next to our modules, in the (signed) app
+export PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$TM_BUNDLE_SUPPORT/DocMate:$TM_SUPPORT_PATH/lib"
+code=$(cat &lt;&lt;'PYTHON'
+import html
 import tm_helpers
 import webpreview
 import docmate
-import dialog
-
-docmate.launch_pydoc_server()
 
 # get current dotted word from the env
 word = tm_helpers.current_word(r"[A-Za-z0-9_\.]*")
 
+def refresh(url):
+    print("&lt;meta http-equiv='Refresh' content='0;URL=%s'&gt;" % html.escape(url, True))
+
+def items(docs, first):
+    for n, (desc, url) in enumerate(docs):
+        print('\t&lt;li&gt;&lt;a href="%s" accesskey="%s"&gt;%s&lt;/a&gt;&lt;/li&gt;' % (html.escape(url, True), chr(ord(first) + n), html.escape(desc)))
+
 if not word:
-    print "&lt;meta http-equiv='Refresh' content='0;URL=%s'&gt;" % docmate.pydoc_url()[0]
+    refresh(docmate.launch_pydoc_server())
 else:
     library_docs = docmate.library_docs(word)
     local_docs = docmate.local_docs(word)
-    if library_docs:
-        print webpreview.html_header("DocMate", "Python")
-        print "&lt;h3&gt;Python Library Documentation&lt;/h3&gt;\n"
-        print "&lt;ol style='list-style-type: lower-alpha;'&gt;\n"
-        for n, opt in enumerate(library_docs):
-            desc, url = opt
-            accesskey = chr(ord("a") + n)
-            print '\t&lt;li&gt;&lt;a href="%s" accesskey="%s"&gt;%s&lt;/a&gt;&lt;/li&gt;\n' % (url, accesskey, desc)
-        print "&lt;/ol&gt;\n"
-    if local_docs and library_docs:
-        print "&lt;h3&gt;Pydoc Documentation&lt;/h3&gt;"
-        print "&lt;ol style='list-style-type: decimal;'&gt;\n"
-        for n, opt in enumerate(local_docs):
-            desc, url = opt
-            accesskey = chr(ord("1") + n)
-            print '\t&lt;li&gt;&lt;a href="%s" accesskey="%s"&gt;%s&lt;/a&gt;&lt;/li&gt;\n' % (url, accesskey, desc)
-        print "&lt;/ol&gt;\n"
-        print webpreview.html_footer()
-    elif local_docs and not library_docs:
-        print "&lt;meta http-equiv='Refresh' content='0;URL=%s'&gt;" % local_docs[0][1]
+    if local_docs:
+        docmate.launch_pydoc_server()
+    if local_docs and len(library_docs) == 1: # only the search link
+        refresh(local_docs[0][1])
     else:
-        print "&lt;meta http-equiv='Refresh' content='0;URL=%s'&gt;" % docmate.pydoc_url()[0]
+        print(webpreview.html_header("DocMate", "Python"))
+        print("&lt;h3&gt;Python Library Documentation&lt;/h3&gt;")
+        print("&lt;ol style='list-style-type: lower-alpha;'&gt;")
+        items(library_docs, "a")
+        print("&lt;/ol&gt;")
+        if local_docs:
+            print("&lt;h3&gt;Pydoc Documentation&lt;/h3&gt;")
+            print("&lt;ol style='list-style-type: decimal;'&gt;")
+            items(local_docs, "1")
+            print("&lt;/ol&gt;")
+        print(webpreview.html_footer())
 PYTHON
-</string>
+)
+eval "$python" '-c "$code"'</string>
 	<key>input</key>
 	<string>document</string>
 	<key>inputFormat</key>
