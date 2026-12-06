@@ -16,7 +16,7 @@ module BundlesTest
   PENDING = [
     'Apache', 'Avian', 'Bundle Development', 'C', 'CSS', 'Git', 'HTML',
     'Hyperlink Helper', 'JSON', 'JavaScript', 'Mail', 'Make', 'Markdown',
-    'Math', 'Mercurial', 'Objective-C', 'PHP', 'Python', 'Ruby', 'SQL',
+    'Mercurial', 'Objective-C', 'PHP', 'Python', 'Ruby', 'SQL',
     'Shell Script', 'Source', 'Subversion', 'TODO', 'Text', 'TextMate', 'XML',
   ]
 

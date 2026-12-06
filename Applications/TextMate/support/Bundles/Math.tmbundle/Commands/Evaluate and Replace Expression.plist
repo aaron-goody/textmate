@@ -5,10 +5,10 @@
 	<key>beforeRunningCommand</key>
 	<string>nop</string>
 	<key>command</key>
-	<string>#!/usr/bin/env ruby20
+	<string>#!/usr/bin/env tmruby
 
 expression = STDIN.read.gsub(/(-?\d+)e(-?\d+)/i, '(\1*10^\2)')
-result = open('|/usr/bin/bc -l', 'w+') do |io|
+result = IO.popen(['/usr/bin/bc', '-l'], 'r+') do |io|
   io.write(expression.tr(',', '') + "\n")
   io.close_write
   io.read
