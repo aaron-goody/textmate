@@ -39,6 +39,25 @@ class TestSourceBundle < Minitest::Test
     assert_equal expected, out
   end
 
+  # Continue Line Comment: the shell code in the snippet’s backticks maps the
+  # comment.line.«type» scope to the comment characters.
+  def test_continue_line_comment
+    content = OSX::PropertyList.load(File.binread(File.join(BUNDLE, 'Snippets', 'Continue line comment.plist')))['content']
+    code = content[/`(.*)`/m, 1].gsub(/\\([\\`$])/, '\1') # snippet escapes
+    {
+      'source.c comment.line.double-slash.c'                        => '//',
+      'source.shell comment.line.number-sign.shell'                 => '#',
+      'source.tex comment.line.percentage.tex'                      => '%',
+      'source.lisp comment.line.semicolon.lisp meta.x'              => ';',
+      'source.x comment.line.backtick.x'                            => '`',
+    }.each do |scope, expected|
+      out, err, status = Open3.capture3({ 'TM_SCOPE' => scope }, '/bin/bash', '-c', code)
+      assert status.success?, err
+      assert_empty err
+      assert_equal expected, out.chomp, scope
+    end
+  end
+
   def test_align_assignments
     input = "a = 1\nlong_name += 2\nx == y\n"
     assert_command "a          = 1\nlong_name += 2\nx == y\n", 'Align Assignments', input, env: { 'TM_SELECTED_TEXT' => input }
