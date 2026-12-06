@@ -39,6 +39,13 @@ class TestMail < Minitest::Test
     assert_equal "ü and ü", run_command('Decode Quoted Printables.tmCommand', "ü and =C3=BC")
   end
 
+  def test_quote_level
+    assert_equal "> a\n> \n> > b ü\n", run_command('Quote Selection.plist', "a\n\n> b ü\n")
+    assert_equal "> last", run_command('Quote Selection.plist', "last")
+    assert_equal "a\n\n> b ü\n>no space\n  > indented\n", run_command('Unquote Selection.plist', "> a\n> \n> > b ü\n>no space\n  > indented\n")
+    assert_equal "caf\xE9".b, run_command('Unquote Selection.plist', "> caf\xE9".b).b
+  end
+
   def test_base64
     text = "Hello, wörld! ✓\n" * 10
     encoded = run_command('Encode Base 64 Line : Selection.plist', text)
