@@ -5,7 +5,7 @@
 	<key>beforeRunningCommand</key>
 	<string>nop</string>
 	<key>command</key>
-	<string>#!/usr/bin/env ruby18 -wKu
+	<string>#!/usr/bin/env tmruby -w
 # encoding: UTF-8
 
 require ENV['TM_SUPPORT_PATH'] + "/lib/ui"
