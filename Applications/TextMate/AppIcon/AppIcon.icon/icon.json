@@ -1,0 +1,109 @@
+{
+  "fill-specializations": [
+    {
+      "value": {
+        "linear-gradient": [
+          "display-p3:1.00,0.94,1.00,1.00",
+          "display-p3:0.93,0.82,0.98,1.00"
+        ]
+      }
+    },
+    {
+      "appearance": "dark",
+      "value": {
+        "linear-gradient": [
+          "display-p3:0.16,0.05,0.22,1.00",
+          "display-p3:0.05,0.01,0.08,1.00"
+        ]
+      }
+    }
+  ],
+  "groups": [
+    {
+      "name": "Seed head",
+      "layers": [
+        {
+          "name": "disc",
+          "glass": true,
+          "image-name-specializations": [
+            {
+              "value": "disc.svg"
+            },
+            {
+              "appearance": "dark",
+              "value": "disc-dark.svg"
+            }
+          ]
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.5
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0.5
+      },
+      "specular": true
+    },
+    {
+      "name": "Front petals",
+      "layers": [
+        {
+          "name": "front",
+          "glass": true,
+          "image-name-specializations": [
+            {
+              "value": "front.svg"
+            },
+            {
+              "appearance": "dark",
+              "value": "front-dark.svg"
+            }
+          ]
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.4
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0.15
+      },
+      "specular": true
+    },
+    {
+      "name": "Back petals",
+      "layers": [
+        {
+          "name": "back",
+          "glass": false,
+          "image-name-specializations": [
+            {
+              "value": "back.svg"
+            },
+            {
+              "appearance": "dark",
+              "value": "back-dark.svg"
+            }
+          ]
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.3
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0.5
+      },
+      "specular": false
+    }
+  ],
+  "supported-platforms": {
+    "squares": [
+      "macOS"
+    ]
+  }
+}

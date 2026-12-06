@@ -23,7 +23,7 @@ target "${dirname}" {
 
 	prefix "${target}.app/Contents"
 
-	files resources/* icons/*.icns @PrivilegedTool "Resources"
+	files resources/* icons/*.icns AppIcon/AppIcon.icon @PrivilegedTool "Resources"
 	files @mate @tm_query    "MacOS"
 	files about/*            "Resources/About"
 	files Info.plist         "."
