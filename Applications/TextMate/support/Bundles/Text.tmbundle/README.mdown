@@ -8,6 +8,16 @@ You can install this bundle in TextMate by opening the preferences and going to 
 * [Commit Styleguide](http://kb.textmate.org/commit_styleguide) — _before you send a pull request_
 * [Writing Bug Reports](http://kb.textmate.org/writing_bug_reports) — _before you report an issue_
 
+# Encryption
+
+“AES Encrypt Document / Selection With Password…” replaces the text with base64 encoded AES-256-CBC ciphertext in OpenSSL’s format, the key derived from the password by PBKDF2-HMAC-SHA256 with 600 000 iterations. To decrypt it outside TextMate (OpenSSL or macOS’s LibreSSL):
+
+	openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -a -in «file»
+
+The Avian bundle’s “Encrypt on Save” for `*.crypt` files writes the same format without base64: leave out `-a`.
+
+The decrypt commands also read text and files encrypted by older versions, which used `openssl enc -aes128` (weak key derivation); re-encrypt such text to upgrade it.
+
 # License
 
 If not otherwise specified (see below), files in this repository fall under the following license:

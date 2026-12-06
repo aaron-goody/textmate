@@ -5,19 +5,22 @@
 	<key>beforeRunningCommand</key>
 	<string>nop</string>
 	<key>command</key>
-	<string>#!/usr/bin/env bash
-[[ -f "${TM_SUPPORT_PATH}/lib/bash_init.sh" ]] &amp;&amp; . "${TM_SUPPORT_PATH}/lib/bash_init.sh"
+	<string>#!/usr/bin/env tmruby -w
+# Also decrypts text from the old command (openssl enc -aes128 without -pbkdf2).
+require "#{ENV['TM_SUPPORT_PATH']}/lib/ui.rb"
+require "#{ENV['TM_SUPPORT_PATH']}/lib/exit_codes.rb"
+require "#{ENV['TM_BUNDLE_SUPPORT']}/lib/password_crypt.rb"
 
-get_pw () {
-  tmruby -rui -e"print TextMate::UI.request_secure_string(:title =&gt; 'Decrypt AES 128 Encrypted Text', :prompt =&gt; '$1', :button1 =&gt; '$2', :button2 =&gt; 'Cancel').to_s"
-}
+pw = TextMate::UI.request_secure_string(:title =&gt; 'Decrypt AES Encrypted Text', :prompt =&gt; 'What is the password?', :button1 =&gt; 'Decrypt', :button2 =&gt; 'Cancel').to_s
+TextMate.exit_discard if pw.empty?
 
-pw=$(get_pw 'What is the password?' Decrypt)
-[[ -z "$pw" ]] &amp;&amp; exit_discard
-
-if ! openssl enc -d -aes128 -base64 -pass "pass:$pw"; then
-   exit_show_tool_tip
-fi
+begin
+  text = PasswordCrypt.decrypt_base64(STDIN.read, pw).force_encoding("UTF-8")
+  raise PasswordCrypt::WrongPassword, "Wrong password, or the text is damaged." unless text.valid_encoding?
+  print text
+rescue PasswordCrypt::Error =&gt; e
+  TextMate.exit_show_tool_tip(e.message)
+end
 </string>
 	<key>fallbackInput</key>
 	<string>document</string>

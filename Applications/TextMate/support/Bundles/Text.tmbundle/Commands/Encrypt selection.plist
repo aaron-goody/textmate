@@ -5,20 +5,21 @@
 	<key>beforeRunningCommand</key>
 	<string>nop</string>
 	<key>command</key>
-	<string>#!/usr/bin/env bash
-[[ -f "${TM_SUPPORT_PATH}/lib/bash_init.sh" ]] &amp;&amp; . "${TM_SUPPORT_PATH}/lib/bash_init.sh"
+	<string>#!/usr/bin/env tmruby -w
+# Decrypt outside TextMate with: openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -a
+require "#{ENV['TM_SUPPORT_PATH']}/lib/ui.rb"
+require "#{ENV['TM_SUPPORT_PATH']}/lib/exit_codes.rb"
+require "#{ENV['TM_BUNDLE_SUPPORT']}/lib/password_crypt.rb"
 
-get_pw () {
-  tmruby -rui -e"print TextMate::UI.request_secure_string(:title =&gt; 'Encrypt Text With AES 128', :prompt =&gt; '$1', :button1 =&gt; '$2', :button2 =&gt; 'Cancel').to_s"
-}
-pw1=$(get_pw 'What password should be used?'   Continue)
-[[ -z "$pw1" ]] &amp;&amp; exit_discard
-pw2=$(get_pw 'Enter password again to verify.' Encrypt)
+def get_pw (prompt, button)
+  TextMate::UI.request_secure_string(:title =&gt; 'Encrypt Text With AES-256', :prompt =&gt; prompt, :button1 =&gt; button, :button2 =&gt; 'Cancel').to_s
+end
 
-if [[ "$pw1" == "$pw2" ]];
-  then openssl enc -e -aes128 -base64 -pass "pass:$pw1"
-  else exit_show_tool_tip 'Password mismatch! Please play again.'
-fi
+pw = get_pw('What password should be used?', 'Continue')
+TextMate.exit_discard if pw.empty?
+TextMate.exit_show_tool_tip('Password mismatch! Please play again.') unless get_pw('Enter password again to verify.', 'Encrypt') == pw
+
+print PasswordCrypt.encrypt_base64(STDIN.read, pw)
 </string>
 	<key>fallbackInput</key>
 	<string>document</string>

@@ -1,4 +1,4 @@
-require_relative 'helper'
+require_relative 'password_crypt_helper'
 require 'tmpdir'
 
 class TestTextBundle < Minitest::Test
@@ -6,10 +6,13 @@ class TestTextBundle < Minitest::Test
 
   # Run a bundle command the way TextMate does: its script in a temp file,
   # input on stdin, Bundle Support environment, BASH_ENV = bash_init.sh.
-  # A stub $DIALOG answers string requests with env['STUB_STRING']; a stub
-  # $TM_MATE writes its stdin to «tmp»/mate.out. Returns out, err, status,
-  # and what mate received.
-  def run_command (name, stdin: '', env: {})
+  # A stub $DIALOG answers string requests with env['STUB_STRING'], or with
+  # the strings in answers (one per request, the last one repeated); a stub
+  # $TM_MATE writes its stdin to «tmp»/mate.out. Stub dialog and openssl log
+  # their argv and environment to «tmp»/spawned.log; with a block, tmp is
+  # yielded after the command ran. Returns out, err, status, and what mate
+  # received.
+  def run_command (name, stdin: '', env: {}, answers: nil)
     path = Dir.glob(File.join(BUNDLE, 'Commands', '*')).find { |p| OSX::PropertyList.load(File.binread(p))['name'] == name } or flunk "no command named #{name}"
     code = OSX::PropertyList.load(File.binread(path))['command']
     code = "#!/bin/bash\n#{code}" unless code.start_with?('#!')
@@ -17,16 +20,12 @@ class TestTextBundle < Minitest::Test
       script = File.join(tmp, 'command')
       File.write(script, code)
       File.chmod(0755, script)
-      File.write(File.join(tmp, 'dialog'), <<~'SH')
-        #!/bin/sh
-        case "$1 $2" in
-          "nib --load")  printf 1 ;;
-          "nib --modal") printf '<plist version="1.0"><dict><key>eventInfo</key><dict><key>returnArgument</key><string>%s</string></dict></dict></plist>' "$STUB_STRING" ;;
-          *)             echo "unexpected dialog call: $*" >&2; exit 1 ;;
-        esac
-      SH
+      File.write(File.join(tmp, 'answers'), answers.join("\n") + "\n") if answers
+      File.write(File.join(tmp, 'dialog'), PasswordCryptTest::DIALOG)
       File.write(File.join(tmp, 'mate'), "#!/bin/sh\n[ \"$*\" = -a ] || exit 1\ncat > \"$(dirname \"$0\")/mate.out\"\n")
-      File.chmod(0755, File.join(tmp, 'dialog'), File.join(tmp, 'mate'))
+      FileUtils.mkdir_p(File.join(tmp, 'bin'))
+      File.write(File.join(tmp, 'bin', 'openssl'), PasswordCryptTest::OPENSSL)
+      File.chmod(0755, File.join(tmp, 'dialog'), File.join(tmp, 'mate'), File.join(tmp, 'bin', 'openssl'))
       full_env = {
         'HOME'              => tmp,
         'TMPDIR'            => tmp,
@@ -38,12 +37,13 @@ class TestTextBundle < Minitest::Test
         'BASH_ENV'          => BundleSupportTest.lib('bash_init.sh'),
         'TM_BASH_INIT'      => File.join(tmp, 'none'),
         'TM_DIRECTORY'      => tmp,
-        'PATH'              => "#{BundleSupportTest::SUPPORT}/bin:/usr/bin:/bin:/usr/sbin:/sbin",
+        'PATH'              => "#{tmp}/bin:#{BundleSupportTest::SUPPORT}/bin:/usr/bin:/bin:/usr/sbin:/sbin",
         'LC_CTYPE'          => 'en_US.UTF-8',
         'RUBYLIB'           => BundleSupportTest.lib(''),
       }.merge(env)
       out, err, status = Open3.capture3(full_env, script, stdin_data: stdin, chdir: tmp, unsetenv_others: true)
       mate = File.exist?(File.join(tmp, 'mate.out')) ? File.read(File.join(tmp, 'mate.out')) : nil
+      yield tmp if block_given?
       [ out.force_encoding('UTF-8'), err, status, mate ]
     end
   end
@@ -99,6 +99,85 @@ class TestTextBundle < Minitest::Test
     plain, err, status = run_command('AES Decrypt Document / Selection With Password…', stdin: encrypted, env: { 'STUB_STRING' => 'my pass' })
     assert status.success?, err
     assert_equal "secret ünï\n", plain
+  end
+
+  ENCRYPT = 'AES Encrypt Document / Selection With Password…'
+  DECRYPT = 'AES Decrypt Document / Selection With Password…'
+
+  def test_aes_output_format
+    encrypted, err, status = run_command(ENCRYPT, stdin: 'x' * 200, env: { 'STUB_STRING' => 'pw' })
+    assert status.success?, err
+    lines = encrypted.split("\n")
+    assert encrypted.end_with?("\n")
+    assert lines[0...-1].all? { |l| l.size == 64 }, 'expected 64 character lines like openssl -a'
+    refute_equal encrypted, run_command(ENCRYPT, stdin: 'x' * 200, env: { 'STUB_STRING' => 'pw' })[0], 'expected a random salt'
+  end
+
+  def test_aes_decrypts_with_openssl
+    encrypted, err, status = run_command(ENCRYPT, stdin: "for openssl ünï\n" * 10, env: { 'STUB_STRING' => 'pa$$ wörd' })
+    assert status.success?, err
+    binaries = PasswordCryptTest.openssl_binaries
+    skip 'no openssl binary found' if binaries.empty?
+    binaries.each do |openssl|
+      plain, err, status = PasswordCryptTest.openssl_decrypt(openssl, encrypted, 'pa$$ wörd', base64: true)
+      assert status.success?, "#{openssl}: #{err}"
+      assert_equal "for openssl ünï\n" * 10, plain.force_encoding('UTF-8'), openssl
+    end
+  end
+
+  def test_aes_decrypt_legacy
+    assert_command "legacy ünï\n", DECRYPT, PasswordCryptTest::LEGACY_MD5_BASE64, env: { 'STUB_STRING' => PasswordCryptTest::LEGACY_PASSWORD }
+    assert_command "legacy sha256\n", DECRYPT, PasswordCryptTest::LEGACY_SHA_BASE64, env: { 'STUB_STRING' => PasswordCryptTest::LEGACY_PASSWORD }
+    # Selections may carry surrounding whitespace.
+    assert_command "legacy ünï\n", DECRYPT, "  #{PasswordCryptTest::LEGACY_MD5_BASE64}\n", env: { 'STUB_STRING' => PasswordCryptTest::LEGACY_PASSWORD }
+  end
+
+  def test_aes_wrong_password
+    encrypted, = run_command(ENCRYPT, stdin: "text\n", env: { 'STUB_STRING' => 'right' })
+    [ encrypted, PasswordCryptTest::LEGACY_MD5_BASE64 ].each do |input|
+      out, err, status = run_command(DECRYPT, stdin: input, env: { 'STUB_STRING' => 'wrong' })
+      assert_equal 206, status.exitstatus
+      assert_empty out
+      assert_match(/Wrong password/, err)
+      refute_includes err, 'wrong'
+    end
+
+    out, err, status = run_command(DECRYPT, stdin: "not encrypted\n", env: { 'STUB_STRING' => 'pw' })
+    assert_equal 206, status.exitstatus
+    assert_empty out
+    refute_empty err
+  end
+
+  def test_aes_password_handling
+    out, err, status = run_command(ENCRYPT, stdin: 'text', answers: [ 'one', 'two' ])
+    assert_equal 206, status.exitstatus
+    assert_empty out
+    assert_match(/mismatch/, err)
+
+    _, _, status = run_command(ENCRYPT, stdin: 'text', answers: [ '' ])
+    assert_equal 200, status.exitstatus
+    _, _, status = run_command(DECRYPT, stdin: PasswordCryptTest::LEGACY_MD5_BASE64, answers: [ '' ])
+    assert_equal 200, status.exitstatus
+  end
+
+  def test_password_crypt_copies_identical
+    copies = %w[ Text Avian ].map { |b| File.read(File.join(BundlesTest::DIR, "#{b}.tmbundle", 'Support', 'lib', 'password_crypt.rb')) }
+    assert_equal copies[0], copies[1], 'Text and Avian ship the same password_crypt.rb'
+  end
+
+  def test_aes_password_not_leaked
+    password = 'Leak-Canary-7f3a'
+    encrypted = nil
+    [ [ ENCRYPT, "text\n" ], [ DECRYPT, nil ], [ DECRYPT, PasswordCryptTest::LEGACY_MD5_BASE64 ], [ DECRYPT, "garbage\n" ] ].each do |name, input|
+      out, err, = run_command(name, stdin: input || encrypted, answers: [ password ]) do |tmp|
+        assert File.exist?(File.join(tmp, 'spawned.log')), 'the stub dialog should have been used'
+        refute_match %r{/bin/openssl\b}, File.read(File.join(tmp, 'spawned.log')), 'openssl CLI must not be used'
+        assert_empty PasswordCryptTest.files_containing(tmp, password), "#{name}: password in argv, environment or a file"
+      end
+      encrypted ||= out
+      refute_includes out, password
+      refute_includes err, password
+    end
   end
 
   def test_line_filters

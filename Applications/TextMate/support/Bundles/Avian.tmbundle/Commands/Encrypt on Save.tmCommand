@@ -6,12 +6,19 @@
 	<string>nop</string>
 	<key>command</key>
 	<string>#!/usr/bin/env tmruby -w
+# Decrypt outside TextMate with: openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -md sha256
 require "#{ENV['TM_SUPPORT_PATH']}/lib/ui.rb"
-require "shellwords"
+require "#{ENV['TM_BUNDLE_SUPPORT']}/lib/password_crypt.rb"
 
-passwd = TextMate::UI.request_string :title =&gt; "Password", :prompt =&gt; "Enter password to encrypt file:"
-abort "No password." if passwd.nil?
-STDOUT &lt;&lt; %x{ /usr/bin/openssl enc -e -aes128 -pass pass:#{passwd.shellescape} }
+def get_pw (prompt)
+  TextMate::UI.request_secure_string(:title =&gt; 'Password', :prompt =&gt; prompt).to_s
+end
+
+passwd = get_pw('Enter password to encrypt file:')
+abort 'No password.' if passwd.empty?
+abort 'Password mismatch, file not saved.' unless get_pw('Enter password again to verify:') == passwd
+
+STDOUT.binmode.write(PasswordCrypt.encrypt(STDIN.binmode.read, passwd))
 </string>
 	<key>hideFromUser</key>
 	<string>1</string>

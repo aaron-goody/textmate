@@ -6,12 +6,25 @@
 	<string>nop</string>
 	<key>command</key>
 	<string>#!/usr/bin/env tmruby -w
+# Also decrypts files from the old command (openssl enc -aes128 without -pbkdf2).
 require "#{ENV['TM_SUPPORT_PATH']}/lib/ui.rb"
-require "shellwords"
+require "#{ENV['TM_BUNDLE_SUPPORT']}/lib/password_crypt.rb"
 
-passwd = TextMate::UI.request_string :title =&gt; "Password", :prompt =&gt; "Enter password to decrypt file:"
-abort "No password." if passwd.nil?
-STDOUT &lt;&lt; %x{ /usr/bin/openssl enc -d -aes128 -pass pass:#{passwd.shellescape} }
+data   = STDIN.binmode.read
+prompt = 'Enter password to decrypt file:'
+3.times do
+  passwd = TextMate::UI.request_secure_string(:title =&gt; 'Password', :prompt =&gt; prompt).to_s
+  abort 'No password.' if passwd.empty?
+  begin
+    STDOUT.binmode.write(PasswordCrypt.decrypt(data, passwd))
+    exit
+  rescue PasswordCrypt::WrongPassword
+    prompt = 'Wrong password. Enter password to decrypt file:'
+  rescue PasswordCrypt::Error =&gt; e
+    abort e.message
+  end
+end
+abort 'Wrong password, or the file is damaged.'
 </string>
 	<key>contentMatch</key>
 	<string>\ASalted__</string>
