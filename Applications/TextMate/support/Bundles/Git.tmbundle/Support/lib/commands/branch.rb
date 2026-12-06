@@ -122,7 +122,7 @@ class SCM::Git::Branch < SCM::Git::CommandProxyBase
   end
   
   def delete_remote(name, options = {})
-    remote, branch = name.split("/")
+    remote, branch = name.split("/", 2)
     output = base.command("push", remote, ":#{branch}")
     outcome = case output
     when /refs\/heads\/#{branch}: .+\-\> deleted/, /\[deleted\]/

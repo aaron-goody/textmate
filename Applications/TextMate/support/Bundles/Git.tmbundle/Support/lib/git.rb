@@ -223,7 +223,7 @@ module SCM
     end
 
     def initial_commit_pending?
-      /^(# )?Initial commit$/.match(command("status")) ? true : false
+      /^(# )?(Initial commit|No commits yet)$/.match(command("status")) ? true : false
     end
 
     def status(file_or_dir = nil, options = {})
