@@ -43,7 +43,7 @@ target "${dirname}" {
 
 	# ninja TextMate/ruby_test — tests for the bundles shipped in SharedSupport/Bundles
 	ruby_tests     tests/bundle_support/test_*.rb tests/bundles/test_*.rb
-	ruby_test_deps tests/bundle_support/*.rb tests/bundles/*.rb support/Bundles/*/Support/shared/bin/* support/Bundles/*/Support/**/*.rb support/Bundles/*/Commands/* support/Bundles/*/DragCommands/*
+	ruby_test_deps tests/bundle_support/*.rb tests/bundles/*.rb support/Bundles/*/Support/shared/bin/* support/Bundles/*/Support/**/*.rb support/Bundles/*/Commands/* support/Bundles/*/DragCommands/* support/Bundles/*/Support/**/*.py support/Bundles/*/{Macros,Templates,Preferences}/**/*
 
 	# ninja TextMate/check_arch — fail if anything in the app would need Rosetta or contains non-arm64 code
 	define check_arch "bin/check_arch --strict '${application}'"
