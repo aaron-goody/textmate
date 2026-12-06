@@ -137,7 +137,7 @@ class SCM::Git::Branch < SCM::Git::CommandProxyBase
   
   def compare_status(left, right)
     new_commits = Hash.new(0)
-    result = @base.command("rev-list", "--left-right", "#{left}...#{right}").split("\n").each do |line|
+    @base.command("rev-list", "--left-right", "#{left}...#{right}").split("\n").each do |line|
       case line[0..0]
       when "<"
         new_commits[:left] += 1

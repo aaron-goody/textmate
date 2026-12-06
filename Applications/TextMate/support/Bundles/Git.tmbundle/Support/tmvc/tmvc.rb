@@ -24,13 +24,13 @@ module TMVC
     attr_accessor :catch_exceptions
     def dispatch_streaming(params = {})
       require 'socket'
-      streaming = params.delete(:streaming)
+      params.delete(:streaming)
       try_count = 0
       port = 0
       begin
         port = 9999 + try_count
         server = TCPServer.new('', port)
-      rescue => e
+      rescue
         try_count += 1
         retry if try_count < 10
         raise "Couldn't find a port!"
@@ -76,7 +76,7 @@ module TMVC
     end
 
     def parse_dispatch_args(args = [])
-      params = args.inject({}) do |hash, arg|
+      args.inject({}) do |hash, arg|
         parts = arg.scan(/(.+?)=(.+)/m).flatten
         next hash if parts.empty?
         key = parts.first.to_sym

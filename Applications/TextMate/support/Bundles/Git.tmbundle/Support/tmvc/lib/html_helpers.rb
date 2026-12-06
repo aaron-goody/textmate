@@ -26,7 +26,7 @@ protected
   end
 
   def options_for_select(select_options = [], selected_value = nil)
-    output = ""
+    output = +""
   
     select_options.each do |name, val, filepath|
       selected = (val == selected_value) ? "selected='true'" : ""
@@ -46,7 +46,6 @@ protected
   end
   
   def javascript_include_tag(*params)
-    file_names = []
     params = params.map {|p| p.include?(".js") ? p : "#{p}.js"}
     params.map do |p|
       content_tag :script, "", :type => "text/javascript", :src => resource_url(p)
@@ -63,7 +62,7 @@ protected
     when options[:update]
       "$('#{options[:update]}').update(dispatch(#{options_for_javascript(options[:params])}))" 
     when target = options[:update_streaming]
-      other_options = ""
+      other_options = +""
       other_options << ", on_complete: function() { #{options[:on_complete]} }" if options[:on_complete]
 
       "dispatch_streaming('#{target}', {params: #{options_for_javascript(options[:params])}#{other_options}})" 

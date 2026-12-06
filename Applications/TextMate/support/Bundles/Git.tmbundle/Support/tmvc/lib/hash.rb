@@ -1,5 +1,7 @@
 class Hash
-  def filter(*keys)
+  # Hash#filter is a built-in alias of select (Ruby 2.6+): keep that with a block
+  def filter(*keys, &block)
+    return select(&block) if keys.empty?
     keys.flatten.inject({}) do |new_hash, key|
       new_hash[key] = self[key] if self[key]
       new_hash

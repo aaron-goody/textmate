@@ -5,7 +5,7 @@
 	<key>beforeRunningCommand</key>
 	<string>nop</string>
 	<key>command</key>
-	<string>#!/usr/bin/env ruby18
+	<string>#!/usr/bin/env tmruby
 
 # Resolve conflicts command for git/FileMerge
 # By Tim Harper
@@ -23,11 +23,11 @@ input_filename = File.basename(input_file_path)
 
 input = $&lt;.read
 
-left = ""
-right = ""
+left = +""
+right = +""
 
 
-input.each { |line|
+input.each_line { |line|
   if /^(&lt;{7}|={7}|&gt;{7})($| )/.match(line)
     state = 
       case $1

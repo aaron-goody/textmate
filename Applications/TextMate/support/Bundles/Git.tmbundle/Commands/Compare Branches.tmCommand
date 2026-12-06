@@ -5,7 +5,7 @@
 	<key>beforeRunningCommand</key>
 	<string>nop</string>
 	<key>command</key>
-	<string>#!/usr/bin/env ruby18
+	<string>#!/usr/bin/env tmruby
 
 require ENV['TM_BUNDLE_SUPPORT'] + '/environment.rb'
 require ENV['TM_SUPPORT_PATH'] + '/lib/osx/plist'
@@ -15,9 +15,9 @@ git = Git.new
 branches   = git.branch.list(:all)
 parameters = { "branches" =&gt; branches.map { |e| { "name" =&gt; e[:name] } } }
 
-token = open('|"$DIALOG" -a CompareBranches', 'r+') { |io| io &lt;&lt; parameters.to_plist; io.close_write; io.read.chomp }
-res   = open('|"$DIALOG" -w' + token)               { |io| OSX::PropertyList.load(io) }
-        open('|"$DIALOG" -x' + token)               { |io| }
+token = IO.popen([ENV['DIALOG'], '-a', 'CompareBranches'], 'r+') { |io| io &lt;&lt; parameters.to_plist; io.close_write; io.read.chomp }
+res   = IO.popen([ENV['DIALOG'], '-w', token])                 { |io| OSX::PropertyList.load(io) }
+        IO.popen([ENV['DIALOG'], '-x', token])                 { |io| }
 
 if res &amp;&amp; res['returnArgument']
   parent = res['returnArgument'].first['name']

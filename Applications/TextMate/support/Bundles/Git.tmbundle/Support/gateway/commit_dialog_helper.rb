@@ -1,4 +1,4 @@
-#!/usr/bin/env ruby18
+#!/usr/bin/env tmruby
 require File.dirname(__FILE__) + '/../environment.rb'
 git = Git.new
 command = ARGV.shift
@@ -10,7 +10,7 @@ when "delete"
 when "revert"
   file_path = ARGV.shift
   File.open("#{ENV['TMPDIR']}/output", "wb") {|f| f.puts ARGV.inspect}
-  git.revert(file_path)
+  git.revert([file_path])
   puts "\000      #{file_path}"
 end
 

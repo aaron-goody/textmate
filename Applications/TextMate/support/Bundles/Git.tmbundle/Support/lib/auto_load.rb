@@ -17,7 +17,7 @@ module AutoLoad
     file = File.join(ROOT, path, name.to_s.underscore + ".rb")
     require file
     name.constantize
-    klass = const_get(name)
+    const_get(name)
   rescue LoadError
     super
   end

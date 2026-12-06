@@ -2,18 +2,18 @@
 module StreamProgressMethods
   extend self
   
+  # Lines are collected as bytes and yielded as UTF-8 (invalid bytes replaced).
   def each_line_from_stream(stream, &block)
-    line = ""
+    line = String.new
     f = File.open("#{ENV['TMPDIR']}/output", "wb")
-    stream.each_byte do |char|
-      f.putc(char)
-      char = [char].pack('c')
-      line << char
-      next unless char=="\n" || char=="\r"
-      yield line
-      line = ""
+    stream.each_byte do |byte|
+      f.putc(byte)
+      line << byte
+      next unless byte == 10 || byte == 13 # "\n" or "\r"
+      yield line.force_encoding(Encoding::UTF_8).scrub
+      line = String.new
     end
-    yield line
+    yield line.force_encoding(Encoding::UTF_8).scrub
     stream
   end
   protected  

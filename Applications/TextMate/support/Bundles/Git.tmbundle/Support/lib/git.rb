@@ -60,7 +60,13 @@ module SCM
     end
 
     # Run a command a return it's results
+    # (as UTF-8: invalid bytes, e.g. from Latin-1 files in a diff, are replaced)
     def command(*args)
+      command_raw(*args).scrub
+    end
+
+    # Run a command a return it's output unchanged
+    def command_raw(*args)
       %x{#{command_str(*args)} 2>&1 }
     end
 
@@ -164,7 +170,7 @@ module SCM
     end
 
     def list_files(dir, options = {})
-      options[:exclude_file] ||= File.exists?(excl_file = git_dir(dir) + '/info/exclude') ? excl_file : nil
+      options[:exclude_file] ||= File.exist?(excl_file = git_dir(dir) + '/info/exclude') ? excl_file : nil
       options[:type] ||= nil
       params = []
       params << "-#{options[:type]}" if options[:type]
@@ -180,7 +186,7 @@ module SCM
     end
 
     def revert(paths = [])
-      output = ""
+      output = +""
 
 
       paths.each do |e|
@@ -196,7 +202,7 @@ module SCM
 
       file = File.dirname(__FILE__) + "/commands/#{name.to_s.downcase}.rb"
       require file
-      klass = const_get(name)
+      const_get(name)
     end
 
     def merge_message
@@ -248,7 +254,7 @@ module SCM
     def auto_add_rm(files)
       add_files = files.select{ |f| File.exist?(File.expand_path(f, path)) }
       remove_files = files.reject{ |f| File.exist?(File.expand_path(f, path)) }
-      res = ""
+      res = +""
       res << add(add_files) unless add_files.empty?
       res << rm(remove_files) unless remove_files.empty?
       res
@@ -261,7 +267,7 @@ module SCM
     def show(fullpath, revision)
       path = make_local_path(fullpath)
       path = "" if path=="."
-      command("show", "#{revision}:#{path}")
+      command_raw("show", "#{revision}:#{path}")
     end
 
     def push(remote, options = {})
@@ -337,14 +343,14 @@ module SCM
     def diff_check_output(options = {})
       options = {:file => options} unless options.is_a?(Hash)
       params = ["diff"]
-      params << ["--no-ext-diff"]
-      params << ["--check"]
+      params << "--no-ext-diff"
+      params << "--check"
 
       lr = get_range_arg(options)
       params << lr if lr
       params << make_local_path(options[:path]) if options[:path]
 
-      output = command(*params)
+      command(*params)
     end
 
     def diff_check(options = {})
@@ -355,8 +361,8 @@ module SCM
     def diff(options = {})
       options = {:file => options} unless options.is_a?(Hash)
       params = ["diff"]
-      params << ["--no-ext-diff"]
-      params << ["-U", options[:context_lines]] if options[:context_lines]
+      params << "--no-ext-diff"
+      params << "-U#{options[:context_lines]}" if options[:context_lines]
 
       lr = get_range_arg(options)
       params << lr if lr

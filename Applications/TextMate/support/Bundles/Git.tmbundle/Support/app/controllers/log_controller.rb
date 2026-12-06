@@ -20,9 +20,9 @@ class LogController < ApplicationController
     path = params[:path]
     # Get the desired revision number
     if File.directory?(git.path + path)
-      title = "View revision of Directory #{path}"
+      _title = "View revision of Directory #{path}"
     else
-      title = "View revision of file #{File.basename(path)}"
+      _title = "View revision of file #{File.basename(path)}"
     end
     
     log
@@ -152,7 +152,6 @@ class LogController < ApplicationController
     # Return the revision number or nil
     revision = nil if revision == 0
     if options[:sort] && revision
-      time_revision_pairs = []
       selected_entries = log_data.select{ |l| revision.include?(l["rev"]) }
       selected_entries.sort!{ |a,b| a["date"] <=> b["date"] } # sorts them descending (latest on the bottom)
       selected_entries.reverse! if options[:sort] == :asc

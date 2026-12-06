@@ -85,7 +85,7 @@ class BranchController < ApplicationController
     
   protected
     def switch_remote(target)
-      remote_alias, remote_branch_name = target.split("/")
+      _remote_alias, remote_branch_name = target.split("/")
     
       repeat = false
       begin

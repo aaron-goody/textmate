@@ -39,7 +39,7 @@ module PartialCommitWorker
     def tm_scm_commit_window
       files, statuses = split_file_statuses
 
-      res = ""
+      res = +""
       res << "cd \"#{git.path}\" && \"$TM_SCM_COMMIT_WINDOW\""
       res << " --log #{Shellwords.escape(git.log(:limit => 1).first[:msg])}" if amend?
       res << " --diff-cmd '#{git.git},diff,HEAD,--'"

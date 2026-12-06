@@ -10,7 +10,7 @@ module Parsers
       file_statuses[expand_path_preserving_trailing_slash(file, base_dir)] = status
     end
 
-    sorted_results = file_statuses.sort.map do |file_path, display_status|
+    file_statuses.sort.map do |file_path, display_status|
       {:path => file_path, :display => shorten(file_path, base_dir), :status => Git::GIT_SCM_STATUS_MAP[display_status]}
     end
   end
@@ -19,7 +19,7 @@ module Parsers
     file_statuses = {}
 
     input.split("\n").each do |line|
-      if line =~ /^([A-Z|\?| ])([A-Z|\?| ]) (.* -> )?(.*)/
+      if line =~ /^([A-Z|? ])([A-Z|? ]) (.* -> )?(.*)/
         file_status = ($1 == " " ? $2 : $1)
         file_name    = $4
 
@@ -34,7 +34,7 @@ module Parsers
         end
 
         # Decode escaped characters in the file list parser.
-        file_name = $1.gsub(/(\\\d{3})+/) { $&.scan(/\d{3}/).map { |str| str.oct }.pack("c*") } if file_name =~ /^"(.*)"$/
+        file_name = $1.gsub(/(\\\d{3})+/) { $&.scan(/\d{3}/).map { |str| str.oct }.pack("C*").force_encoding("UTF-8").scrub } if file_name =~ /^"(.*)"$/
 
         file_statuses[file_name] = file_status
       end
@@ -53,7 +53,7 @@ module Parsers
   end
 
   def parse_commit(commit_output)
-    result = {:output => ""}
+    result = {:output => +""}
     commit_output.split("\n").each do |line|
       case line
       # Git <1.6.1: Created commit 9bd94be: commit msg
@@ -113,7 +113,7 @@ module Parsers
   end
 
   def parse_merge(input)
-    output = {:text => "", :conflicts => []}
+    output = {:text => +"", :conflicts => []}
     input.split("\n").each do |line|
       case line
       when /^CONFLICT \(.+?\): Merge conflict in (.+)/
@@ -232,8 +232,7 @@ module Parsers
     output
   end
   def process_push(stream, callbacks = {})
-    output = {:pushes => {}, :text => "", :nothing_to_push => false}
-    branch = nil
+    output = {:pushes => {}, :text => +"", :nothing_to_push => false}
 
     process_with_progress(stream, :callbacks => callbacks, :start_regexp => /(?-:remote: )?(Deltifying|Writing) ([0-9]+) objects/) do |line|
       case line
@@ -253,7 +252,7 @@ module Parsers
   end
 
   def process_pull(stream, callbacks = {})
-    output = {:pulls => {}, :text => "", :nothing_to_pull => false}
+    output = {:pulls => {}, :text => +"", :nothing_to_pull => false}
     branch = nil
     branch = self.branch.current_name
     process_with_progress(stream, :callbacks => callbacks, :start_regexp => /(?-:remote: )?(Unpacking) ([0-9]+) objects/) do |line|
@@ -276,11 +275,10 @@ module Parsers
   end
 
   def process_fetch(stream, callbacks = {})
-    output = {:fetches => {}, :text => ""}
+    output = {:fetches => {}, :text => +""}
     process_with_progress(stream, :callbacks => callbacks, :start_regexp => /(?-:remote: )?(Compressing) ([0-9]+) objects/) do |line|
       case line
       when /^\* ([^:]+):/
-        branch = $1
       # when /^([a-z]+) ([0-9a-f]+\.\.[0-9a-f]+)/i
       #   output[:pulls][branch] = get_rev_range($2)
       # when /^  (old\.\.new|commit): (.+)/

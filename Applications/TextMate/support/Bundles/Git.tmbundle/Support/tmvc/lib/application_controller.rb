@@ -4,7 +4,7 @@ require 'thread'
 class StringIO
   def retrieve_and_clear
     s = self.string
-    self.string = ""
+    self.string = +""
     s
   end
 end
@@ -65,7 +65,7 @@ class ApplicationController
     start_layout
     Object::STDOUT << @output_buffer.string
     Object::flush
-    @output_buffer.string = ""
+    @output_buffer.string = +""
   end
   
   def start_layout
@@ -124,7 +124,7 @@ class ApplicationController
       __binding__.send(:eval, __options__[:locals].keys * ", " + ", = *__v__")
     end
     
-    __erb__ = ERBStdout.new(___template___, nil, "-", "@output_buffer")
+    __erb__ = ERBStdout.new(___template___, trim_mode: "-", eoutvar: "@output_buffer")
     __erb__.filename = __template_path__
     __erb__.run(__binding__)
   end
@@ -141,7 +141,7 @@ class ApplicationController
   
   def content_for(name, &block)
     var_name = "@content_for_#{name}"
-    content = instance_variable_get(var_name) || ""
+    content = instance_variable_get(var_name) || +""
     @capturing = true
     previous_content = @output_buffer.retrieve_and_clear
     yield
@@ -153,7 +153,7 @@ class ApplicationController
   end
   
   def suppress_output
-    @output_buffer.string = ""
+    @output_buffer.string = +""
     @capturing = true
   end
 

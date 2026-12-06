@@ -49,7 +49,7 @@ EOF
     
     def prompt_module_name(repository_path = "")
       /([^\/]+?)(.git){0,1}$/.match(repository_path)
-      module_name = TextMate::UI.request_string(:title => "What do you want to call the module (will be the folder name)?", :default => $1 )
+      TextMate::UI.request_string(:title => "What do you want to call the module (will be the folder name)?", :default => $1 )
     end
     
     def cancel
