@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>beforeRunningCommand</key>
+	<string>nop</string>
+	<key>command</key>
+	<string>#!/usr/bin/env bash
+
+export WorkPath="$TM_DIRECTORY"
+
+export TM_HG
+
+cd "$TM_DIRECTORY"
+ruby18 -- "${TM_BUNDLE_SUPPORT}/hg_push.rb"
+</string>
+	<key>input</key>
+	<string>none</string>
+	<key>inputFormat</key>
+	<string>text</string>
+	<key>name</key>
+	<string>Push to default repo</string>
+	<key>outputCaret</key>
+	<string>afterOutput</string>
+	<key>outputFormat</key>
+	<string>text</string>
+	<key>outputLocation</key>
+	<string>toolTip</string>
+	<key>requiredCommands</key>
+	<array>
+		<dict>
+			<key>command</key>
+			<string>hg</string>
+			<key>locations</key>
+			<array>
+				<string>/opt/local/bin/hg</string>
+				<string>/usr/local/bin/hg</string>
+			</array>
+			<key>variable</key>
+			<string>TM_HG</string>
+		</dict>
+	</array>
+	<key>scope</key>
+	<string>attr.scm.hg</string>
+	<key>semanticClass</key>
+	<string>action.scm.push</string>
+	<key>uuid</key>
+	<string>75575B16-87B9-40A3-9101-B027DD43D31F</string>
+	<key>version</key>
+	<integer>2</integer>
+</dict>
+</plist>

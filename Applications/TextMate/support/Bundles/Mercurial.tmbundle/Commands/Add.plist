@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>beforeRunningCommand</key>
+	<string>nop</string>
+	<key>command</key>
+	<string>#!/usr/bin/env bash
+
+ruby18 -r "$TM_SUPPORT_PATH/lib/shelltokenize.rb" &lt;&lt;END
+	hg = ENV['TM_HG'] || "hg"
+	puts %x{#{hg} add #{TextMate.selected_paths_for_shell}}
+END
+
+</string>
+	<key>input</key>
+	<string>none</string>
+	<key>inputFormat</key>
+	<string>text</string>
+	<key>name</key>
+	<string>Add</string>
+	<key>outputCaret</key>
+	<string>afterOutput</string>
+	<key>outputFormat</key>
+	<string>text</string>
+	<key>outputLocation</key>
+	<string>toolTip</string>
+	<key>requiredCommands</key>
+	<array>
+		<dict>
+			<key>command</key>
+			<string>hg</string>
+			<key>locations</key>
+			<array>
+				<string>/opt/local/bin/hg</string>
+				<string>/usr/local/bin/hg</string>
+			</array>
+			<key>variable</key>
+			<string>TM_HG</string>
+		</dict>
+	</array>
+	<key>scope</key>
+	<string>attr.scm.hg</string>
+	<key>semanticClass</key>
+	<string>action.scm.add</string>
+	<key>uuid</key>
+	<string>A6F3AB3E-FB21-4E93-B672-E41100E88E41</string>
+	<key>version</key>
+	<integer>2</integer>
+</dict>
+</plist>
