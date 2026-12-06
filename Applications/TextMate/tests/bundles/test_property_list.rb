@@ -179,6 +179,19 @@ class TestPropertyList < Minitest::Test
     refute_empty err
   end
 
+  # plutil -lint’s verdict, without the name of the temporary file.
+  def test_validate_command
+    out, err, status = run_command('Validate PLIST.plist', XML)
+    assert status.success?, err
+    assert_empty err
+    assert_equal "OK\n", out
+
+    out, err, status = run_command('Validate PLIST.plist', "<plist><dict><key>a</key></dict></plist>")
+    assert status.success?, err
+    assert_empty err
+    assert_match(/\A\(.* line 1\)\n\z/, out) # e.g. “(Value missing for key inside <dict> at line 1)”
+  end
+
   def test_convert_command
     out, err, status = run_command('Convert to Old-Style ASCII.plist', XML)
     assert status.success?, err

@@ -10,7 +10,8 @@
 TEMP_FILE=`mktemp /tmp/TextMate_plist.XXXXXX`
 if [[ -n $TEMP_FILE ]]; then
 	cat &gt; "$TEMP_FILE"
-	plutil -lint "$TEMP_FILE"|perl -pe "s|\\Q$TEMP_FILE\\E:\s*||"
+	result=$(plutil -lint "$TEMP_FILE" 2&gt;&amp;1)
+	echo "${result//"$TEMP_FILE": /}"
 	rm "$TEMP_FILE"
 else
 	echo "Error: Temporary file could not be created"
