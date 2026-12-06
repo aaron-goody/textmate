@@ -1,6 +1,7 @@
 require 'erb'
 require File.dirname(__FILE__) + '/../model/update_result'
 require ENV['TM_SUPPORT_PATH'] + '/lib/web_preview'
+require ENV['TM_SUPPORT_PATH'] + '/lib/escape'
 
 module Subversion
   class UpdateResult
@@ -10,7 +11,7 @@ module Subversion
       TEMPLATE = ERB.new(<<-HTML
         <table class="status">
             <tr>
-                <th colspan="3">Status</th>
+                <th colspan="4">Status</th>
                 <th>File</th>
             </tr>
             <% items.each_with_index do |f,i| %>
@@ -18,7 +19,8 @@ module Subversion
                 <td class="status_col <%= f.item_status %>"><%= f.item_code %></td>
                 <td class="status_col <%= f.property_status %>"><%= f.property_code %></td>
                 <td class="status_col <%= f.lock_status %>"><%= f.lock_code %></td>
-                <td class="file"><a href="<%= f.tm_url %>" class="pathname"><%= f.relative_path %></a></td>
+                <td class="status_col <%= f.tree_conflict_status %>"><%= f.tree_conflict_code %></td>
+                <td class="file"><a href="<%= f.tm_url %>" class="pathname"><%= htmlize f.relative_path %></a></td>
             </tr>
             <% end %>
         </table>

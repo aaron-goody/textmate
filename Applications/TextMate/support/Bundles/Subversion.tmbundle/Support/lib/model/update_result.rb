@@ -13,20 +13,22 @@ module Subversion
         verbages = text.scan(/(\w+)(?: to)? revision (\d+).$/)
         abort "Failed to parse result output: found no verbage lines" if verbages.empty?
         @update_result = UpdateResult.new(base, verbages[0][1], verbages.any? {|v| v[0] == "Updated"})
-        text.scan(/^(.)(.)(.)\s\s(.+)$/) do |item_code, property_code, lock_code, relative_path|
-          @update_result.add_item(item_code, property_code, lock_code, relative_path)
+        # Columns: item, properties, broken lock, tree conflict (svn 1.6+), then the path.
+        text.scan(/^([ ADUCGER])([ UCG])([ B])([ C]) (.+)$/) do |item_code, property_code, lock_code, tree_code, relative_path|
+          @update_result.add_item(item_code, property_code, lock_code, relative_path, tree_code)
         end
       end
     end
     
     class Item
       
-      attr_reader :item_code, :property_code, :lock_code, :relative_path
+      attr_reader :item_code, :property_code, :lock_code, :tree_conflict_code, :relative_path
       
-      def initialize(item_code, property_code, lock_code, relative_path, parent_result)
+      def initialize(item_code, property_code, lock_code, relative_path, parent_result, tree_conflict_code = ' ')
         @item_code = item_code
         @property_code = property_code
         @lock_code = lock_code
+        @tree_conflict_code = tree_conflict_code
         @relative_path = relative_path
         @parent_result = parent_result
       end
@@ -37,6 +39,10 @@ module Subversion
 
       def property_status
         Subversion::StatusCodes.status(@property_code)
+      end
+
+      def tree_conflict_status
+        Subversion::StatusCodes.status(@tree_conflict_code)
       end
 
       def lock_status
@@ -62,8 +68,8 @@ module Subversion
       @updates = updates
     end
     
-    def add_item(item_code, property_code, lock_code, relative_path)
-      @items << Item.new(item_code, property_code, lock_code, relative_path, self)
+    def add_item(item_code, property_code, lock_code, relative_path, tree_conflict_code = ' ')
+      @items << Item.new(item_code, property_code, lock_code, relative_path, self, tree_conflict_code)
     end
     
     def updates?

@@ -259,6 +259,33 @@ class TestSubversion < Minitest::Test
     assert_equal 'updated', result.items.last.property_status
   end
 
+  # svn 1.15, local edit of a file deleted in the repository.
+  TREE_CONFLICT_UPDATE_TEXT = <<~OUT
+    Updating '.':
+       C dir/x.txt
+    At revision 4.
+    Searching tree conflict details for 'dir/x.txt' in repository:
+    Checking r4...Checking r1... done
+    Summary of conflicts:
+      Tree conflicts: 1
+  OUT
+
+  def test_update_result_with_tree_conflict
+    result = Subversion::UpdateResult::PlainTextParser.new(@work, TREE_CONFLICT_UPDATE_TEXT).update_result
+    refute result.updates?
+    assert_equal '4', result.revision
+    assert_equal [ 'dir/x.txt' ], result.items.map(&:relative_path)
+    assert_equal 'conflicted', result.items.first.tree_conflict_status
+  end
+
+  def test_update_view_with_tree_conflict
+    File.write(File.join(@dir, 'update.out'), TREE_CONFLICT_UPDATE_TEXT)
+    out, err, status = run_script('bin/update.rb', @work)
+    assert_equal 205, status.exitstatus, err # not “Already at r4, you are up to date”
+    assert_includes out, '<td class="status_col conflicted">C</td>'
+    assert_includes out, '>dir/x.txt</a>'
+  end
+
   def test_checkout_result
     result = Subversion::CheckoutResult::PlainTextParser.new(@work, CHECKOUT_TEXT).checkout_result
     assert_equal '7', result.revision
