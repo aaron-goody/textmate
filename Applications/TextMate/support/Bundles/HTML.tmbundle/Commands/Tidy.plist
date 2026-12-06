@@ -9,44 +9,46 @@
 	<key>capturePattern</key>
 	<string>line (\d+) column (\d+) - (.*?)$</string>
 	<key>command</key>
-	<string>#!/usr/bin/env ruby18  -wKU
+	<string>#!/usr/bin/env tmruby -w
 
 require ENV['TM_SUPPORT_PATH'] + '/lib/ui.rb'
 require ENV['TM_SUPPORT_PATH'] + '/lib/exit_codes.rb'
+require 'tempfile'
 
-if ENV['TM_SOFT_TABS'] == "NO"
-  tabs = '--indent-with-tabs yes'
-else
-  tabs = ''
+# Homebrew’s tidy-html5 if it is first in PATH, else macOS’s /usr/bin/tidy (2006).
+tidy     = ENV['TM_TIDY'] || 'tidy'
+tab_size = ENV['TM_TAB_SIZE'] || '4'
+
+args = [ '-q', '--wrap', '0', '--indent', 'yes', '--tab-size', tab_size, '--indent-spaces', tab_size, '--char-encoding', 'utf8' ]
+args += [ '--show-body-only', 'yes' ] unless ENV['TM_SELECTED_TEXT'].to_s.empty?
+args += [ '--enclose-text', 'yes', '--wrap-php', 'no', '--tidy-mark', 'no' ]
+
+# Options the old /usr/bin/tidy rejects
+version = IO.popen([ tidy, '-v' ], err: File::NULL, &amp;:read) rescue TextMate.exit_show_tool_tip("Cannot run ‘#{tidy}’. Install tidy-html5 (brew install tidy-html5) or set TM_TIDY.")
+if version[/version (\d+)/, 1].to_i &gt;= 5
+  args += [ '--keep-tabs', 'yes', '--doctype', 'html5' ]
+  args += [ '--indent-with-tabs', 'yes' ] if ENV['TM_SOFT_TABS'] == "NO"
 end
 
+errors = Tempfile.create('tm_tidy_errors')
+errors.close
+at_exit { File.unlink(errors.path) } # Clean up error log
 
-result = `"${TM_TIDY:-$TM_BUNDLE_SUPPORT/bin/tidy}" --error-file /tmp/tm_tidy_errors -q \
-          --wrap 0 \
-          --indent yes #{tabs} \
-          --tab-size $TM_TAB_SIZE --indent-spaces $TM_TAB_SIZE \
-          --keep-tabs yes \
-          ${TM_SELECTED_TEXT:+--show-body-only yes} \
-          --enclose-text yes \
-          --doctype html5 \
-          --wrap-php no \
-          --tidy-mark no`
+result = IO.popen([ tidy, '--error-file', errors.path, *args ], &amp;:read)
 status = $?.exitstatus
-
-at_exit { File.unlink('/tmp/tm_tidy_errors') } # Clean up error log
 
 if status == 2 # Errors
 
-  msg = "Errors: " + File.read('/tmp/tm_tidy_errors')
+  msg = "Errors: " + File.read(errors.path)
   TextMate.exit_show_tool_tip msg
 
 elsif status == 1 # Warnings - use output but also display notification with warnings
-  
-  log = File.read('/tmp/tm_tidy_errors').to_a.select do |line|
+
+  log = File.read(errors.path).lines.select do |line|
     ! (ENV['TM_SELECTED_TEXT'] and (line.include?('Warning: missing &lt;!DOCTYPE&gt; declaration') or line.include?("Warning: inserting missing 'title' element")))
   end.join rescue nil
-  
-  unless log.empty?
+
+  unless log.to_s.empty?
     options = {
       :title   =&gt; "Tidy Warnings",
       :summary =&gt; "Warnings for tidying your document (press escape to close):",
