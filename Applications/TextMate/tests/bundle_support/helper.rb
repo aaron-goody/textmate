@@ -11,6 +11,19 @@ module BundleSupportTest
   ENV['TM_BUNDLE_SUPPORT'] = File.join(BUNDLE, 'Support')
   ENV['TM_SUPPORT_PATH']   = SUPPORT
 
+  # Methods/libraries removed from Ruby that 1.8-era code tends to use: these
+  # only fail when the code path runs, so tests scan sources for them.
+  REMOVED_APIS = {
+    /\b(?:File|Dir|FileTest)\.exists\?/                 => 'File.exists?/Dir.exists? (removed in 3.2; use exist?)',
+    /\bURI\.(?:escape|encode|unescape|decode)\b/        => 'URI.escape and friends (removed in 3.0)',
+    /\b(?:Fixnum|Bignum)\b/                             => 'Fixnum/Bignum (removed in 3.2; use Integer)',
+    /\.(?:taint|untaint|tainted\?|trust|untrust)\b/     => 'taint tracking (removed in 3.2)',
+    /\brequire\s*\(?\s*['"](?:iconv|jcode|ftools|parsedate)['"]/ => 'Ruby 1.8 stdlib (removed)',
+    /\bERB\.new\([^)]*,\s*(?:nil|\d+)\s*,/              => 'ERB.new positional safe_level/trim_mode (removed in 3.x)',
+    /(?<![\w.])open\(\s*["']\|/                         => 'Kernel#open("|cmd") (removed in 4.0; use IO.popen)',
+    /^\s*require\s+['"]cgi['"]/                         => "require 'cgi' (removed in 4.0; use cgi/escape)",
+  }
+
   module_function
 
   def lib (name)
