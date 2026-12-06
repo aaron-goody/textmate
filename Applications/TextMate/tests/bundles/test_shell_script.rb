@@ -95,4 +95,52 @@ class TestShellScriptBundle < Minitest::Test
     assert status.success?, err
     assert_match(/tell application "Terminal"/, File.read(File.join(@dir, 'script.applescript')))
   end
+
+  # ================
+  # = Execute Line =
+  # ================
+
+  def execute (code, file: 'Execute Line.tmCommand', **env)
+    env = { 'TM_BASH' => nil, 'TM_SHELL' => nil, 'SHELL' => nil, 'TM_SCOPE' => 'text.plain', 'TM_DIRECTORY' => @dir, 'BASH_ENV' => nil, 'ENV' => nil }.merge(env.transform_keys(&:to_s))
+    out, err, status = run_command(file, stdin: code, env: env)
+    assert status.success?, err
+    assert_empty err
+    out
+  end
+
+  def which (shell)
+    ENV['PATH'].split(':').push('/bin', '/opt/homebrew/bin', '/usr/local/bin').map { |d| File.join(d, shell) }.find { |p| File.executable?(p) }
+  end
+
+  def test_execute_line_uses_login_shell
+    zsh = which('zsh') or skip 'zsh not found'
+    code = %q{x=abc; print -r -- ${(U)x} "$ZSH_NAME" $PWD:t}
+    assert_equal "\nABC zsh #{File.basename(@dir)}\n", execute(code, SHELL: zsh)
+    assert_equal "\nABC zsh #{File.basename(@dir)}\n", execute(code), 'without SHELL: zsh'
+    assert_equal 'ABC zsh', execute(%q{x=abc; print -r -- ${(U)x} "$ZSH_NAME"}, file: 'Execute Line and Replace With Result.tmCommand', SHELL: zsh)
+  end
+
+  def test_execute_line_bash
+    bash = which('bash') or skip 'bash not found'
+    code = %q{a=(x y); echo "${#a[@]} ${BASH_VERSION:+bash}"; echo 'it'\''s' >&2}
+    assert_equal "\n2 bash\nit's\n", execute(code, SHELL: bash)
+    assert_equal "\n2 bash\nit's\n", execute(code, SHELL: '/bin/zsh', TM_BASH: bash), 'TM_BASH is still honored'
+    assert_equal "\n2 bash\nit's\n", execute(code, SHELL: '/bin/zsh', TM_SHELL: bash)
+  end
+
+  def test_execute_line_other_login_shells
+    { 'fish' => %q{set -l x abc; echo (string upper $x) $FISH_VERSION | string match -r '^ABC'},
+      'tcsh' => %q{set x = aBC; echo $x:u} }.each do |name, code|
+      shell = which(name) or next
+      assert_equal "\nABC\n", execute(code, SHELL: shell), name
+      # A shell script is sh syntax: it does not run in fish or tcsh.
+      assert_equal "\nABC\n", execute('x=abc; echo ${x:u}', SHELL: shell, TM_SCOPE: 'source.shell.bash meta.function'), name if which('zsh')
+    end
+    skip 'neither fish nor tcsh found' unless which('fish') || which('tcsh')
+  end
+
+  def test_execute_line_reads_no_stdin_of_its_own
+    # The code is passed with -c, so a command reading stdin cannot eat the rest of it.
+    assert_equal "\nfirst\nsecond\n", execute("echo first\ncat\necho second\n", SHELL: '/bin/sh')
+  end
 end

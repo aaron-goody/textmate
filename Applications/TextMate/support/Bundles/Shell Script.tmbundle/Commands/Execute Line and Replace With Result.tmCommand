@@ -6,8 +6,19 @@
 	<string>nop</string>
 	<key>command</key>
 	<string>#!/bin/bash
+# Run the selection / line with TM_BASH or TM_SHELL if set, else with the
+# user's login shell ($SHELL, else zsh). In a shell script (sh syntax) a
+# login shell such as fish or tcsh is replaced by zsh.
+sh=${TM_BASH:-$TM_SHELL}
+if [ -z "$sh" ]; then
+	sh=${SHELL:-/bin/zsh}
+	case "$TM_SCOPE" in *source.shell*)
+		case "${sh##*/}" in sh|bash|zsh|ksh|dash|mksh|yash) ;; *) sh=/bin/zsh ;; esac
+	esac
+fi
+
 cd "${TM_DIRECTORY:-${TM_PROJECT_DIRECTORY:-$HOME}}"
-res=$(cat|"${TM_BASH:-/bin/bash}" 2&gt;&amp;1)
+res=$("$sh" -c "$(cat)" 2&gt;&amp;1)
 echo -n "${res%"${res##*[![:space:]]}"}"
 </string>
 	<key>fallbackInput</key>
