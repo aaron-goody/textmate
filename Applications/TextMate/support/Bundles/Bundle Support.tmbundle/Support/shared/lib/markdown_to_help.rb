@@ -1,4 +1,4 @@
-#!/usr/bin/env ruby18 -wKU
+#!/usr/bin/env tmruby -w
 # encoding: utf-8
 
 require "#{ENV['TM_SUPPORT_PATH']}/private/track_usage.rb"
@@ -43,7 +43,7 @@ IO.popen('"$TM_SUPPORT_PATH/bin/Markdown.pl"|"$TM_SUPPORT_PATH/bin/SmartyPants.p
   }; io.close_write }
 
   root = tree_node = TreeNode.new
-  contents = ''
+  contents = +''
   io.each_line do |line|
     if line =~ %r{^<h(\d)( .*?)?>(.*)</h\1>$} then
       level = $1.to_i

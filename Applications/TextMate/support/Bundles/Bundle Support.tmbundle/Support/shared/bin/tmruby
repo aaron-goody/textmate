@@ -1,0 +1,16 @@
+#!/bin/sh
+# Run the Ruby that ships inside TextMate. Bundle infrastructure (commands,
+# Support scripts) should use this: `#!/usr/bin/env tmruby`.
+#
+# Commands that run the *user's* code (Run Script, tests, Rails, …) should
+# instead use "${TM_RUBY:-ruby}" so they get the user's Ruby and gems.
+#
+# TM_BUNDLED_RUBY is set by TextMate (Default.tmProperties) to the embedded
+# interpreter; it can be overridden, e.g. to test against another Ruby.
+
+if [ -n "$TM_BUNDLED_RUBY" ] && [ -x "$TM_BUNDLED_RUBY" ]; then
+	exec "$TM_BUNDLED_RUBY" "$@"
+fi
+
+echo >&2 "tmruby: TextMate’s bundled Ruby was not found (TM_BUNDLED_RUBY=‘${TM_BUNDLED_RUBY}’)."
+exit 127
