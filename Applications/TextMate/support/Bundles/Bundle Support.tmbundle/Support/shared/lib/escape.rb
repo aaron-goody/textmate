@@ -1,8 +1,10 @@
 require "#{ENV['TM_SUPPORT_PATH']}/private/track_usage.rb"
 
 # escape text to make it useable in a shell script as one “word” (string)
+# Works on bytes so non-ASCII (bytes 0x7F–0xFF, even invalid UTF-8) is left alone.
 def e_sh(str)
-	str.to_s.gsub(/(?=[^a-zA-Z0-9_.\/\-\x7F-\xFF\n])/n, '\\').gsub(/\n/, "'\n'").sub(/^$/, "''")
+	str = str.to_s
+	str.b.gsub(/(?=[^a-zA-Z0-9_.\/\-\x7F-\xFF\n])/n, '\\').gsub(/\n/, "'\n'").sub(/^$/, "''").force_encoding(str.encoding)
 end
 
 # escape text for use in a TextMate snippet
@@ -22,9 +24,7 @@ end
 
 # URL escape a string but preserve slashes (idea being we have a file system path that we want to use with file://)
 def e_url(str)
-  str.gsub(/([^a-zA-Z0-9\/_.-]+)/n) do
-    '%' + $1.unpack('H2' * $1.size).join('%').upcase
-  end
+  str.b.gsub(/[^a-zA-Z0-9\/_.-]/n) { |byte| '%%%02X' % byte.ord }.force_encoding(Encoding::UTF_8)
 end
 
 # Make string suitable for display as HTML, preserve spaces. Set :no_newline_after_br => true

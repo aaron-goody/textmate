@@ -47,12 +47,6 @@ class TestTODOBundle < Minitest::Test
   end
 
   def test_non_ascii_file_names
-    require BundleSupportTest.lib('escape.rb')
-    begin
-      e_sh('ü')
-    rescue Encoding::CompatibilityError
-      skip "Bundle Support’s e_sh fails on non-ASCII strings (used by TextMate.each_text_file)"
-    end
     Dir.mktmpdir do |dir|
       make_project(dir, 'ünï.c')
       out, err, status = run_command('Show TODO List', env: { 'TM_PROJECT_DIRECTORY' => dir })
