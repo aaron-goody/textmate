@@ -7,7 +7,16 @@
 	<key>command</key>
 	<string>#!/usr/bin/env bash
 
-PARINIT="rTbgqR B=.,?!_A_a Q=_s&gt;|+" "${TM_PAR:-par}"</string>
+# Prefer $TM_PAR, then the par built into TextMate, then par on PATH.
+if [[ -n $TM_PAR ]]; then
+	par=$TM_PAR
+elif [[ -x $TM_BUNDLE_SUPPORT/bin/par ]]; then
+	par=$TM_BUNDLE_SUPPORT/bin/par
+else
+	par=par
+fi
+
+PARINIT="rTbgqR B=.,?!_A_a Q=_s&gt;|+" "$par"</string>
 	<key>fallbackInput</key>
 	<string>scope</string>
 	<key>input</key>
@@ -31,13 +40,13 @@ PARINIT="rTbgqR B=.,?!_A_a Q=_s&gt;|+" "${TM_PAR:-par}"</string>
 			<string>par</string>
 			<key>locations</key>
 			<array>
+				<string>$TM_PAR</string>
+				<string>$TM_BUNDLE_SUPPORT/bin/par</string>
 				<string>/opt/homebrew/bin/par</string>
 				<string>/opt/local/bin/par</string>
 				<string>/usr/local/bin/par</string>
 				<string>/opt/homebrew/bin/par</string>
 			</array>
-			<key>variable</key>
-			<string>TM_PAR</string>
 		</dict>
 	</array>
 	<key>scope</key>
