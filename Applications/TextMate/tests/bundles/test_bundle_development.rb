@@ -64,6 +64,11 @@ class TestBundleDevelopmentBundle < Minitest::Test
     File.write(path, obj.to_plist)
   end
 
+  def test_help_scope_conventions
+    assert_command %{<html><head><meta http-equiv="Refresh" content="0; URL=https://macromates.com/manual/en/language_grammars#naming_conventions"></head><body></body></html>\n},
+      'Help: Scope Conventions', ''
+  end
+
   def test_optimize_regex_alternations
     assert_command 'foo(ba(r|z))?', 'Optimize Regex Alternations', "foo\nfoobar\nfoobaz\n"
     assert_command '(cat|dog)', 'Optimize Regex Alternations', "cat\ndog\n"
