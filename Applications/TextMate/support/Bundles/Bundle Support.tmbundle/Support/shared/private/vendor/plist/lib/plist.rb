@@ -9,10 +9,9 @@
 # Distributed under the MIT License
 #
 
-require 'base64'
-require 'cgi'
+require RUBY_VERSION < '3.5' ? 'cgi' : 'cgi/escape'
 require 'stringio'
 
-require 'plist/generator'
-require 'plist/parser'
-require 'plist/version'
+require_relative 'plist/generator'
+require_relative 'plist/parser'
+require_relative 'plist/version'

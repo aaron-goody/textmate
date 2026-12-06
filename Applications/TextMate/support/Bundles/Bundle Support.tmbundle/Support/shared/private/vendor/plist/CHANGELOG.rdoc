@@ -2,9 +2,78 @@
 
 === Unreleased
 
-https://github.com/patsplat/plist/compare/v3.3.0...HEAD
+https://github.com/patsplat/plist/compare/v3.7.2...HEAD
 
 * Your contribution here!
+
+Bug fixes:
+
+* Require `cgi/escape` instead of `cgi` on Ruby 4.0, which removed the `cgi` library and warns when it is required
+
+=== 3.7.2 (2024-12-26)
+
+https://github.com/patsplat/plist/compare/v3.7.1...v3.7.2
+
+Bug fixes:
+
+* Fix frozen string literal warnings on Ruby 3.4 (https://github.com/patsplat/plist/pull/65)
+
+Housekeeping:
+
+* Add Ruby 3.4 to CI (https://github.com/patsplat/plist/pull/66)
+* Pin test-unit gem to ensure CI works on Ruby 1.9 (https://github.com/patsplat/plist/pull/67)
+
+=== 3.7.1 (2023-12-26)
+
+https://github.com/patsplat/plist/compare/v3.7.0...v3.7.1
+
+Bug fixes:
+
+* Remove runtime dependency on `base64` gem to fix Ruby 3.3 warning (https://github.com/patsplat/plist/pull/63)
+
+Housekeeping:
+
+* Add Ruby 3.3 to CI and fix CI for Ruby < 2.3 (https://github.com/patsplat/plist/pull/64)
+
+=== 3.7.0 (2023-02-21)
+
+https://github.com/patsplat/plist/compare/v3.6.0...v3.7.0
+
+New features and important changes:
+
+* Allow `Marshal.load` to be disabled for `Plist.parse_xml` (https://github.com/patsplat/plist/pull/61)
+
+Housekeeping:
+
+* Migrate from Travis CI to GitHub Actions; add Ruby 3.1 and 3.2 to CI matrix (https://github.com/patsplat/plist/pull/59)
+
+=== 3.6.0 (2020-12-30)
+
+https://github.com/patsplat/plist/compare/v3.5.0...v3.6.0
+
+New features and important changes:
+
+* Do not indent multiline string values (https://github.com/patsplat/plist/pull/54)
+* Add `Plist::UnimplementedElementError` (https://github.com/patsplat/plist/pull/51)
+* Add support for text inside `<![CDATA[ ... ]]>` (https://github.com/patsplat/plist/pull/49)
+
+Housekeeping:
+
+* Add Ruby 2.7 and 3.0 to CI (https://github.com/patsplat/plist/pull/55)
+* add docker-compose for development (https://github.com/patsplat/plist/pull/47)
+* Replace `require` with `require_relative`(https://github.com/patsplat/plist/pull/52)
+
+=== 3.5.0 (2018-12-22)
+
+https://github.com/patsplat/plist/compare/v3.4.0...v3.5.0
+
+* Only ship the required libs in the gem artifact (https://github.com/patsplat/plist/pull/48)
+
+=== 3.4.0 (2017-12-08)
+
+https://github.com/patsplat/plist/compare/v3.3.0...v3.4.0
+
+* Support custom indent string (https://github.com/patsplat/plist/pull/44)
 
 === 3.3.0 (2017-04-28)
 
