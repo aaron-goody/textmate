@@ -1,31 +1,34 @@
 # coding: ascii-8bit
-# frozen_string_literal: false
-# Copyright (C) 2008-2012 TOMITA Masahiro
+
+# Copyright (C) 2008 TOMITA Masahiro
 # mailto:tommy@tmtm.org
 
 require "socket"
-require "timeout"
-require "digest/sha1"
 require "stringio"
+require "openssl"
+require "bigdecimal"
+require "date"
+require 'time'
+require_relative 'authenticator'
 
 class Mysql
   # MySQL network protocol
   class Protocol
-
     VERSION = 10
     MAX_PACKET_LENGTH = 2**24-1
 
     # Convert netdata to Ruby value
-    # === Argument
-    # data :: [Packet] packet data
-    # type :: [Integer] field type
-    # unsigned :: [true or false] true if value is unsigned
-    # === Return
-    # Object :: converted value.
+    # @param data [Packet] packet data
+    # @param type [Integer] field type
+    # @param unsigned [true or false] true if value is unsigned
+    # @return [Object] converted value.
     def self.net2value(pkt, type, unsigned)
       case type
-      when Field::TYPE_STRING, Field::TYPE_VAR_STRING, Field::TYPE_NEWDECIMAL, Field::TYPE_BLOB
+      when Field::TYPE_STRING, Field::TYPE_VAR_STRING, Field::TYPE_BLOB, Field::TYPE_JSON, Field::TYPE_GEOMETRY
         return pkt.lcs
+      when Field::TYPE_NEWDECIMAL
+        s = pkt.lcs
+        return s =~ /\./ && s !~ /\.0*\z/ ? BigDecimal(s) : s.to_i
       when Field::TYPE_TINY
         v = pkt.utiny
         return unsigned ? v : v < 128 ? v : v-256
@@ -40,23 +43,24 @@ class Mysql
         v = (n2 << 32) | n1
         return unsigned ? v : v < 0x8000_0000_0000_0000 ? v : v-0x10000_0000_0000_0000
       when Field::TYPE_FLOAT
-        return pkt.read(4).unpack('e').first
+        return pkt.read(4).unpack1('e')
       when Field::TYPE_DOUBLE
-        return pkt.read(8).unpack('E').first
+        return pkt.read(8).unpack1('E')
       when Field::TYPE_DATE
         len = pkt.utiny
         y, m, d = pkt.read(len).unpack("vCC")
-        t = Mysql::Time.new(y, m, d, nil, nil, nil)
+        t = Date.new(y, m, d) rescue nil
         return t
       when Field::TYPE_DATETIME, Field::TYPE_TIMESTAMP
         len = pkt.utiny
         y, m, d, h, mi, s, sp = pkt.read(len).unpack("vCCCCCV")
-        return Mysql::Time.new(y, m, d, h, mi, s, false, sp)
+        return Time.new(y, m, d, h, mi, Rational(s.to_i*1000000+sp.to_i, 1000000)) rescue nil
       when Field::TYPE_TIME
         len = pkt.utiny
         sign, d, h, mi, s, sp = pkt.read(len).unpack("CVCCCV")
-        h = d.to_i * 24 + h.to_i
-        return Mysql::Time.new(0, 0, 0, h, mi, s, sign!=0, sp)
+        r = d.to_i*86400 + h.to_i*3600 + mi.to_i*60 + s.to_i + sp.to_f/1000000
+        r *= -1 if sign != 0
+        return r
       when Field::TYPE_YEAR
         return pkt.ushort
       when Field::TYPE_BIT
@@ -67,14 +71,12 @@ class Mysql
     end
 
     # convert Ruby value to netdata
-    # === Argument
-    # v :: [Object] Ruby value.
-    # === Return
-    # Integer :: type of column. Field::TYPE_*
-    # String :: netdata
-    # === Exception
-    # ProtocolError :: value too large / value is not supported
+    # @param v [Object] Ruby value.
+    # @return [Integer] type of column. Field::TYPE_*
+    # @return [String] netdata
+    # @raise [ProtocolError] value too large / value is not supported
     def self.value2net(v)
+      v = v == true ? 1 : v == false ? 0 : v
       case v
       when nil
         type = Field::TYPE_NULL
@@ -90,235 +92,303 @@ class Mysql
           type = Field::TYPE_LONGLONG | 0x8000
           val = [v&0xffffffff, v>>32].pack("VV")
         else
-          raise ProtocolError, "value too large: #{v}"
+          type =Field::TYPE_NEWDECIMAL
+          val = Packet.lcs(v.to_s)
         end
+      when BigDecimal
+        type = Field::TYPE_NEWDECIMAL
+        val = Packet.lcs(v.to_s)
       when Float
         type = Field::TYPE_DOUBLE
         val = [v].pack("E")
       when String
         type = Field::TYPE_STRING
         val = Packet.lcs(v)
-      when ::Time
+      when Time
         type = Field::TYPE_DATETIME
         val = [11, v.year, v.month, v.day, v.hour, v.min, v.sec, v.usec].pack("CvCCCCCV")
-      when Mysql::Time
+      when DateTime
         type = Field::TYPE_DATETIME
-        val = [11, v.year, v.month, v.day, v.hour, v.min, v.sec, v.second_part].pack("CvCCCCCV")
+        val = [11, v.year, v.month, v.day, v.hour, v.min, v.sec, (v.sec_fraction*1000000).to_i].pack("CvCCCCCV")
+      when Date
+        type = Field::TYPE_DATE
+        val = [11, v.year, v.month, v.day, 0, 0, 0, 0].pack("CvCCCCCV")
       else
         raise ProtocolError, "class #{v.class} is not supported"
       end
       return type, val
     end
 
+    attr_reader :socket
     attr_reader :server_info
     attr_reader :server_version
     attr_reader :thread_id
+    attr_reader :client_flags
     attr_reader :sqlstate
     attr_reader :affected_rows
     attr_reader :insert_id
     attr_reader :server_status
     attr_reader :warning_count
     attr_reader :message
+    attr_reader :session_track
+    attr_reader :get_server_public_key
+    attr_reader :field_count
     attr_accessor :charset
 
     # @state variable keep state for connection.
-    # :INIT   :: Initial state.
-    # :READY  :: Ready for command.
-    # :FIELD  :: After query(). retr_fields() is needed.
-    # :RESULT :: After retr_fields(), retr_all_records() or stmt_retr_all_records() is needed.
+    # :INIT        :: Initial state.
+    # :READY       :: Ready for command.
+    # :WAIT_RESULT :: After query_command(). get_result() is needed.
+    # :FIELD       :: After get_result(). retr_fields() is needed.
+    # :RESULT      :: After retr_fields(), retr_all_records() is needed.
+    # :CLOSED      :: Connection closed.
 
     # make socket connection to server.
-    # === Argument
-    # host :: [String] if "localhost" or "" nil then use UNIXSocket. Otherwise use TCPSocket
-    # port :: [Integer] port number using by TCPSocket
-    # socket :: [String] socket file name using by UNIXSocket
-    # conn_timeout :: [Integer] connect timeout (sec).
-    # read_timeout :: [Integer] read timeout (sec).
-    # write_timeout :: [Integer] write timeout (sec).
-    # === Exception
-    # [ClientError] :: connection timeout
-    def initialize(host, port, socket, conn_timeout, read_timeout, write_timeout)
+    # @param opts [Hash]
+    # @option :host [String] hostname mysqld running
+    # @option :username [String] username to connect to mysqld
+    # @option :password [String] password to connect to mysqld
+    # @option :database [String] initial database name
+    # @option :port [String] port number (used if host is not 'localhost' or nil)
+    # @option :socket [String] socket filename (used if host is 'localhost' or nil)
+    # @option :flags [Integer] connection flag. Mysql::CLIENT_* ORed
+    # @option :charset [Mysql::Charset] character set
+    # @option :connect_timeout [Numeric, nil]
+    # @option :read_timeout [Numeric, nil]
+    # @option :write_timeout [Numeric, nil]
+    # @option :local_infile [Boolean]
+    # @option :load_data_local_dir [String]
+    # @option :ssl_mode [Integer]
+    # @option :ssl_context_params [Hash<:Symbol, String>]
+    # @option :get_server_public_key [Boolean]
+    # @option :io [BasicSocket, OpenSSL::SSL::SSLSocket] Existing socket instance that will be used instead of creating a new socket
+    # @raise [ClientError] connection timeout
+    def initialize(opts)
+      @mutex = Mutex.new
+      @opts = opts
+      @charset = Mysql::Charset.by_name("utf8mb4")
       @insert_id = 0
       @warning_count = 0
+      @session_track = {}
       @gc_stmt_queue = []   # stmt id list which GC destroy.
       set_state :INIT
-      @read_timeout = read_timeout
-      @write_timeout = write_timeout
+      @get_server_public_key = @opts[:get_server_public_key]
       begin
-        Timeout.timeout conn_timeout do
-          if host.nil? or host.empty? or host == "localhost"
-            socket ||= ENV["MYSQL_UNIX_PORT"] || MYSQL_UNIX_PORT
-            @sock = UNIXSocket.new socket
-          else
-            port ||= ENV["MYSQL_TCP_PORT"] || (Socket.getservbyname("mysql","tcp") rescue MYSQL_TCP_PORT)
-            @sock = TCPSocket.new host, port
-          end
+        if @opts[:io]
+          @socket = @opts[:io]
+        elsif @opts[:host].nil? or @opts[:host].empty? or @opts[:host] == "localhost"
+          socket = @opts[:socket] || ENV["MYSQL_UNIX_PORT"] || MYSQL_UNIX_PORT
+          @socket = Socket.unix(socket)
+        else
+          port = @opts[:port] || ENV["MYSQL_TCP_PORT"] || (Socket.getservbyname("mysql", "tcp") rescue MYSQL_TCP_PORT)
+          @socket = Socket.tcp(@opts[:host], port, connect_timeout: @opts[:connect_timeout])
         end
-      rescue Timeout::Error
+      rescue Errno::ETIMEDOUT
         raise ClientError, "connection timeout"
       end
     end
 
     def close
-      @sock.close
+      @socket.close rescue nil
     end
 
     # initial negotiate and authenticate.
-    # === Argument
-    # user    :: [String / nil] username
-    # passwd  :: [String / nil] password
-    # db      :: [String / nil] default database name. nil: no default.
-    # flag    :: [Integer] client flag
-    # charset :: [Mysql::Charset / nil] charset for connection. nil: use server's charset
-    # === Exception
-    # ProtocolError :: The old style password is not supported
-    def authenticate(user, passwd, db, flag, charset)
-      check_state :INIT
-      @authinfo = [user, passwd, db, flag, charset]
-      reset
-      init_packet = InitialPacket.parse read
-      @server_info = init_packet.server_version
-      @server_version = init_packet.server_version.split(/\D/)[0,3].inject{|a,b|a.to_i*100+b.to_i}
-      @thread_id = init_packet.thread_id
-      client_flags = CLIENT_LONG_PASSWORD | CLIENT_LONG_FLAG | CLIENT_TRANSACTIONS | CLIENT_PROTOCOL_41 | CLIENT_SECURE_CONNECTION
-      client_flags |= CLIENT_CONNECT_WITH_DB if db
-      client_flags |= flag
-      @charset = charset
-      unless @charset
-        @charset = Charset.by_number(init_packet.server_charset)
-        @charset.encoding       # raise error if unsupported charset
+    # @param charset [Mysql::Charset, nil] charset for connection. nil: use server's charset
+    # @raise [ProtocolError] The old style password is not supported
+    def authenticate
+      synchronize(before: :INIT, after: :READY) do
+        reset
+        init_packet = InitialPacket.parse read
+        @server_info = init_packet.server_version
+        @server_version = init_packet.server_version.split(/\D/)[0, 3].inject{|a, b| a.to_i*100+b.to_i}
+        @server_capabilities = init_packet.server_capabilities
+        @thread_id = init_packet.thread_id
+        @client_flags = CLIENT_LONG_PASSWORD | CLIENT_LONG_FLAG | CLIENT_TRANSACTIONS | CLIENT_PROTOCOL_41 | CLIENT_SECURE_CONNECTION | CLIENT_MULTI_RESULTS | CLIENT_PS_MULTI_RESULTS | CLIENT_PLUGIN_AUTH | CLIENT_CONNECT_ATTRS | CLIENT_SESSION_TRACK | CLIENT_LOCAL_FILES
+        @client_flags |= CLIENT_CONNECT_WITH_DB if @opts[:database]
+        @client_flags |= @opts[:flags]
+        if @opts[:charset]
+          @charset = @opts[:charset].is_a?(Charset) ? @opts[:charset] : Charset.by_name(@opts[:charset])
+        else
+          @charset = Charset.by_number(init_packet.server_charset)
+          @charset.encoding       # raise error if unsupported charset
+        end
+        enable_ssl
+        Authenticator.new(self).authenticate(@opts[:username], @opts[:password].to_s, @opts[:database], init_packet.scramble_buff, init_packet.auth_plugin, @opts[:connect_attrs])
       end
-      netpw = encrypt_password passwd, init_packet.scramble_buff
-      write AuthenticationPacket.serialize(client_flags, 1024**3, @charset.number, user, netpw, db)
-      raise ProtocolError, 'The old style password is not supported' if read.to_s == "\xfe"
-      set_state :READY
+    end
+
+    SSL_MODE_KEY = {
+      SSL_MODE_DISABLED        => 1,
+      SSL_MODE_PREFERRED       => 2,
+      SSL_MODE_REQUIRED        => 3,
+      SSL_MODE_VERIFY_CA       => 4,
+      SSL_MODE_VERIFY_IDENTITY => 5,
+      '1'                      => 1,
+      '2'                      => 2,
+      '3'                      => 3,
+      '4'                      => 4,
+      '5'                      => 5,
+      'disabled'               => 1,
+      'preferred'              => 2,
+      'required'               => 3,
+      'verify_ca'              => 4,
+      'verify_identity'        => 5,
+      :disabled                => 1,
+      :preferred               => 2,
+      :required                => 3,
+      :verify_ca               => 4,
+      :verify_identity         => 5,
+    }.freeze
+
+    def enable_ssl
+      ssl_mode = SSL_MODE_KEY[@opts[:ssl_mode]]
+      raise ClientError, "ssl_mode #{@opts[:ssl_mode]} is not supported" unless ssl_mode
+
+      return if ssl_mode == SSL_MODE_DISABLED
+      if ssl_mode == SSL_MODE_PREFERRED
+        return if @socket.local_address.unix?
+        return if @server_capabilities & CLIENT_SSL == 0
+      end
+      if ssl_mode >= SSL_MODE_REQUIRED && @server_capabilities & CLIENT_SSL == 0
+        raise ClientError::SslConnectionError, "SSL is required but the server doesn't support it"
+      end
+
+      context = OpenSSL::SSL::SSLContext.new
+      context.set_params(@opts[:ssl_context_params])
+      context.verify_mode = OpenSSL::SSL::VERIFY_NONE if ssl_mode < SSL_MODE_VERIFY_CA
+      context.verify_hostname = false if ssl_mode < SSL_MODE_VERIFY_IDENTITY
+
+      ssl_socket = OpenSSL::SSL::SSLSocket.new(@socket, context)
+      ssl_socket.sync_close = true
+      ssl_socket.hostname = @opts[:host] if ssl_mode >= SSL_MODE_VERIFY_IDENTITY
+
+      @client_flags |= CLIENT_SSL
+      write Protocol::TlsAuthenticationPacket.serialize(@client_flags, 1024**3, @charset.number)
+
+      ssl_socket.connect
+      @socket = ssl_socket
+    rescue OpenSSL::SSL::SSLError => e
+      @client_flags &= ~CLIENT_SSL
+      return if @opts[:ssl_mode] < SSL_MODE_REQUIRED
+      raise e
+    end
+
+    def ssl_cipher
+      @client_flags.allbits?(CLIENT_SSL) ? @socket.cipher : nil
     end
 
     # Quit command
     def quit_command
-      synchronize do
+      get_result if @state == :WAIT_RESULT
+      retr_fields if @state == :FIELD
+      retr_all_records(RawRecord) if @state == :RESULT
+      synchronize(before: :READY, after: :CLOSED) do
         reset
         write [COM_QUIT].pack("C")
         close
+        @gc_stmt_queue.clear
       end
     end
 
     # Query command
-    # === Argument
-    # query :: [String] query string
-    # === Return
-    # [Integer / nil] number of fields of results. nil if no results.
+    # @param query [String] query string
     def query_command(query)
-      check_state :READY
-      begin
+      synchronize(before: :READY, after: :WAIT_RESULT, error: :READY) do
         reset
         write [COM_QUERY, @charset.convert(query)].pack("Ca*")
-        get_result
-      rescue
-        set_state :READY
-        raise
       end
     end
 
     # get result of query.
-    # === Return
-    # [integer / nil] number of fields of results. nil if no results.
+    # @return [integer, nil] number of fields of results. nil if no results.
     def get_result
-      begin
+      synchronize(before: :WAIT_RESULT, error: :READY) do
         res_packet = ResultPacket.parse read
-        if res_packet.field_count.to_i > 0  # result data exists
+        @field_count = res_packet.field_count
+        if @field_count.to_i > 0  # result data exists
           set_state :FIELD
-          return res_packet.field_count
+          return @field_count
         end
-        if res_packet.field_count.nil?      # LOAD DATA LOCAL INFILE
-          filename = res_packet.message
-          File.open(filename){|f| write f}
-          write nil  # EOF mark
-          read
+        if @field_count.nil?      # LOAD DATA LOCAL INFILE
+          send_local_file(res_packet.message)
+          res_packet = ResultPacket.parse read
         end
-        @affected_rows, @insert_id, @server_status, @warning_count, @message =
-          res_packet.affected_rows, res_packet.insert_id, res_packet.server_status, res_packet.warning_count, res_packet.message
-        set_state :READY
+        @affected_rows, @insert_id, @server_status, @warning_count, @message, @session_track =
+          res_packet.affected_rows, res_packet.insert_id, res_packet.server_status, res_packet.warning_count, res_packet.message, res_packet.session_track
+        set_state :READY unless more_results?
         return nil
-      rescue
-        set_state :READY
-        raise
+      end
+    end
+
+    def more_results?
+      @server_status & SERVER_MORE_RESULTS_EXISTS != 0
+    end
+
+    # send local file to server
+    def send_local_file(filename)
+      filename = File.absolute_path(filename)
+      if @opts[:local_infile] || @opts[:load_data_local_dir] && filename.start_with?(@opts[:load_data_local_dir])
+        File.open(filename){|f| write f}
+        write nil  # EOF
+      else
+        write nil  # send empty data instead of file contents
+        read       # result packet
+        raise ClientError::LoadDataLocalInfileRejected, 'LOAD DATA LOCAL INFILE file request rejected due to restrictions on access.'
       end
     end
 
     # Retrieve n fields
-    # === Argument
-    # n :: [Integer] number of fields
-    # === Return
-    # [Array of Mysql::Field] field list
-    def retr_fields(n)
-      check_state :FIELD
-      begin
-        fields = n.times.map{Field.new FieldPacket.parse(read)}
+    # @return [Array<Mysql::Field>] field list
+    def retr_fields
+      synchronize(before: :FIELD, after: :RESULT, error: :READY) do
+        @fields = @field_count.times.map{Field.new FieldPacket.parse(read)}
         read_eof_packet
-        set_state :RESULT
-        fields
-      rescue
-        set_state :READY
-        raise
+        @no_more_records = false
+        @fields
       end
     end
 
-    # Retrieve all records for simple query
-    # === Argument
-    # fields :: [Array<Mysql::Field>] number of fields
-    # === Return
-    # [Array of Array of String] all records
-    def retr_all_records(fields)
-      check_state :RESULT
-      enc = charset.encoding
-      begin
-        all_recs = []
-        until (pkt = read).eof?
-          all_recs.push RawRecord.new(pkt, fields, enc)
+    # Retrieve one record for simple query or prepared statement
+    # @param record_class [RawRecord or StmtRawRecord]
+    # @return [<record_class>] record
+    # @return [nil] no more record
+    def retr_record(record_class)
+      return nil if @no_more_records
+      synchronize(before: :RESULT) do
+        enc = charset.encoding
+        begin
+          unless (pkt = read).eof?
+            return record_class.new(pkt, @fields, enc)
+          end
+          pkt.utiny
+          pkt.ushort
+          @server_status = pkt.ushort
+          set_state(more_results? ? :WAIT_RESULT : :READY)
+          @no_more_records = true
+          return nil
         end
-        pkt.read(3)
-        @server_status = pkt.utiny
-        all_recs
-      ensure
-        set_state :READY
       end
     end
 
-    # Field list command
-    # === Argument
-    # table :: [String] table name.
-    # field :: [String / nil] field name that may contain wild card.
-    # === Return
-    # [Array of Field] field list
-    def field_list_command(table, field)
-      synchronize do
-        reset
-        write [COM_FIELD_LIST, table, 0, field].pack("Ca*Ca*")
-        fields = []
-        until (data = read).eof?
-          fields.push Field.new(FieldPacket.parse(data))
+    # Retrieve all records for simple query or prepared statement
+    # @param record_class [RawRecord or StmtRawRecord]
+    # @return [Array<record_class>] all records
+    def retr_all_records(record_class)
+      synchronize(before: :RESULT) do
+        enc = charset.encoding
+        begin
+          all_recs = []
+          until (pkt = read).eof?
+            all_recs.push record_class.new(pkt, @fields, enc)
+          end
+          pkt.utiny  # 0xFE
+          _warnings = pkt.ushort
+          @server_status = pkt.ushort
+          @no_more_records = true
+          all_recs
+        ensure
+          set_state(more_results? ? :WAIT_RESULT : :READY)
         end
-        return fields
-      end
-    end
-
-    # Process info command
-    # === Return
-    # [Array of Field] field list
-    def process_info_command
-      check_state :READY
-      begin
-        reset
-        write [COM_PROCESS_INFO].pack("C")
-        field_count = read.lcb
-        fields = field_count.times.map{Field.new FieldPacket.parse(read)}
-        read_eof_packet
-        set_state :RESULT
-        return fields
-      rescue
-        set_state :READY
-        raise
       end
     end
 
@@ -353,14 +423,10 @@ class Mysql
     end
 
     # Stmt prepare command
-    # === Argument
-    # stmt :: [String] prepared statement
-    # === Return
-    # [Integer] statement id
-    # [Integer] number of parameters
-    # [Array of Field] field list
+    # @param stmt [String] prepared statement
+    # @return [Array<Integer, Integer, Array<Field>>] statement id, number of parameters, field list
     def stmt_prepare_command(stmt)
-      synchronize do
+      synchronize(before: :READY, after: :READY) do
         reset
         write [COM_STMT_PREPARE, charset.convert(stmt)].pack("Ca*")
         res_packet = PrepareResultPacket.parse read
@@ -379,50 +445,26 @@ class Mysql
     end
 
     # Stmt execute command
-    # === Argument
-    # stmt_id :: [Integer] statement id
-    # values  :: [Array] parameters
-    # === Return
-    # [Integer] number of fields
+    # @param stmt_id [Integer] statement id
+    # @param values [Array] parameters
+    # @return [Integer] number of fields
     def stmt_execute_command(stmt_id, values)
-      check_state :READY
-      begin
+      synchronize(before: :READY, after: :WAIT_RESULT, error: :READY) do
         reset
         write ExecutePacket.serialize(stmt_id, Mysql::Stmt::CURSOR_TYPE_NO_CURSOR, values)
-        get_result
-      rescue
-        set_state :READY
-        raise
-      end
-    end
-
-    # Retrieve all records for prepared statement
-    # === Argument
-    # fields  :: [Array of Mysql::Fields] field list
-    # charset :: [Mysql::Charset]
-    # === Return
-    # [Array of Array of Object] all records
-    def stmt_retr_all_records(fields, charset)
-      check_state :RESULT
-      enc = charset.encoding
-      begin
-        all_recs = []
-        until (pkt = read).eof?
-          all_recs.push StmtRawRecord.new(pkt, fields, enc)
-        end
-        all_recs
-      ensure
-        set_state :READY
       end
     end
 
     # Stmt close command
-    # === Argument
-    # stmt_id :: [Integer] statement id
+    # @param stmt_id [Integer] statement id
     def stmt_close_command(stmt_id)
-      synchronize do
+      get_result if @state == :WAIT_RESULT
+      retr_fields if @state == :FIELD
+      retr_all_records(StmtRawRecord) if @state == :RESULT
+      synchronize(before: :READY, after: :READY) do
         reset
         write [COM_STMT_CLOSE, stmt_id].pack("CV")
+        @gc_stmt_queue.delete stmt_id
       end
     end
 
@@ -430,33 +472,36 @@ class Mysql
       @gc_stmt_queue.push stmt_id
     end
 
-    private
-
     def check_state(st)
-      raise 'command out of sync' unless @state == st
+      raise Mysql::ClientError::CommandsOutOfSync, 'command out of sync' unless @state == st
     end
 
     def set_state(st)
       @state = st
-      if st == :READY
-        gc_disabled = GC.disable
-        begin
-          while st = @gc_stmt_queue.shift
-            reset
-            write [COM_STMT_CLOSE, st].pack("CV")
-          end
-        ensure
-          GC.enable unless gc_disabled
+      return if st != :READY || @gc_stmt_queue.empty? || @socket&.closed?
+      gc_disabled = GC.disable
+      begin
+        while (st = @gc_stmt_queue.shift)
+          reset
+          write [COM_STMT_CLOSE, st].pack("CV")
         end
+      ensure
+        GC.enable unless gc_disabled
       end
     end
 
-    def synchronize
-      begin
-        check_state :READY
-        return yield
-      ensure
-        set_state :READY
+    def synchronize(before: nil, after: nil, error: nil)
+      @mutex.synchronize do
+        check_state before if before
+        begin
+          return yield
+        rescue
+          set_state error if error
+          raised = true
+          raise
+        ensure
+          set_state after if after && !raised
+        end
       end
     end
 
@@ -466,28 +511,26 @@ class Mysql
     end
 
     # Read one packet data
-    # === Return
-    # [Packet] packet data
-    # === Exception
-    # [ProtocolError] invalid packet sequence number
+    # @return [Packet] packet data
+    # @rails [ProtocolError] invalid packet sequence number
     def read
-      data = ''
+      data = +''
       len = nil
       begin
-        Timeout.timeout @read_timeout do
-          header = @sock.read(4)
-          raise EOFError unless header && header.length == 4
-          len1, len2, seq = header.unpack("CvC")
-          len = (len2 << 8) + len1
-          raise ProtocolError, "invalid packet: sequence number mismatch(#{seq} != #{@seq}(expected))" if @seq != seq
-          @seq = (@seq + 1) % 256
-          ret = @sock.read(len)
-          raise EOFError unless ret && ret.length == len
-          data.concat ret
-        end
-      rescue EOFError
-        raise ClientError::ServerGoneError, 'MySQL server has gone away'
-      rescue Timeout::Error
+        timeout = @state == :INIT ? @opts[:connect_timeout] : @opts[:read_timeout]
+        header = read_timeout(4, timeout)
+        raise EOFError unless header && header.length == 4
+        len1, len2, seq = header.unpack("CvC")
+        len = (len2 << 8) + len1
+        raise ProtocolError, "invalid packet: sequence number mismatch(#{seq} != #{@seq}(expected))" if @seq != seq
+        @seq = (@seq + 1) % 256
+        ret = read_timeout(len, timeout)
+        raise EOFError unless ret && ret.length == len
+        data.concat ret
+      rescue EOFError, OpenSSL::SSL::SSLError
+        close
+        raise ClientError::ServerLost, 'Lost connection to server during query'
+      rescue Errno::ETIMEDOUT
         raise ClientError, "read timeout"
       end while len == MAX_PACKET_LENGTH
 
@@ -495,82 +538,106 @@ class Mysql
 
       # Error packet
       if data[0] == ?\xff
-        _f, errno, marker, @sqlstate, message = data.unpack("Cvaa5a*")
+        _, errno, marker, @sqlstate, message = data.unpack("Cvaa5a*")
         unless marker == "#"
-          _f, errno, message = data.unpack("Cva*")    # Version 4.0 Error
+          _, errno, message = data.unpack("Cva*")    # Version 4.0 Error
           @sqlstate = ""
         end
+        @server_status &= ~SERVER_MORE_RESULTS_EXISTS
+        message.force_encoding(@charset.encoding)
         if Mysql::ServerError::ERROR_MAP.key? errno
           raise Mysql::ServerError::ERROR_MAP[errno].new(message, @sqlstate)
         end
-        raise Mysql::ServerError.new(message, @sqlstate)
+        raise Mysql::ServerError.new(message, @sqlstate, errno)
       end
       Packet.new(data)
     end
 
-    # Write one packet data
-    # === Argument
-    # data :: [String / IO] packet data. If data is nil, write empty packet.
-    def write(data)
-      begin
-        @sock.sync = false
-        if data.nil?
-          Timeout.timeout @write_timeout do
-            @sock.write [0, 0, @seq].pack("CvC")
-          end
-          @seq = (@seq + 1) % 256
+    def read_timeout(len, timeout)
+      return @socket.read(len) if timeout.nil? || timeout == 0
+      result = +''
+      e = Time.now + timeout
+      while result.size < len
+        now = Time.now
+        raise Errno::ETIMEDOUT if now > e
+        r = @socket.read_nonblock(len - result.size, exception: false)
+        case r
+        when :wait_readable
+          IO.select([@socket], nil, nil, e - now)  # rubocop:disable Lint/IncompatibleIoSelectWithFiberScheduler
+          next
+        when :wait_writable
+          IO.select(nil, [@socket], nil, e - now)  # rubocop:disable Lint/IncompatibleIoSelectWithFiberScheduler
+          next
         else
-          data = StringIO.new data if data.is_a? String
-          while d = data.read(MAX_PACKET_LENGTH)
-            Timeout.timeout @write_timeout do
-              @sock.write [d.length%256, d.length/256, @seq].pack("CvC")
-              @sock.write d
-            end
-            @seq = (@seq + 1) % 256
-          end
+          result << r
         end
-        @sock.sync = true
-        Timeout.timeout @write_timeout do
-          @sock.flush
-        end
-      rescue Errno::EPIPE
-        raise ClientError::ServerGoneError, 'MySQL server has gone away'
-      rescue Timeout::Error
-        raise ClientError, "write timeout"
       end
+      return result
+    end
+
+    # Write one packet data
+    # @param data [String, IO, nil] packet data. If data is nil, write empty packet.
+    def write(data)
+      timeout = @state == :INIT ? @opts[:connect_timeout] : @opts[:write_timeout]
+      @socket.sync = false
+      if data.nil?
+        write_timeout([0, 0, @seq].pack("CvC"), timeout)
+        @seq = (@seq + 1) % 256
+      else
+        data = StringIO.new data if data.is_a? String
+        while (d = data.read(MAX_PACKET_LENGTH))
+          write_timeout([d.length%256, d.length/256, @seq].pack("CvC")+d, timeout)
+          @seq = (@seq + 1) % 256
+        end
+      end
+      @socket.sync = true
+      @socket.flush
+    rescue Errno::EPIPE, OpenSSL::SSL::SSLError
+      close
+      raise ClientError::ServerGoneError, 'MySQL server has gone away'
+    rescue Errno::ETIMEDOUT
+      raise ClientError, "write timeout"
+    end
+
+    def write_timeout(data, timeout)
+      return @socket.write(data) if timeout.nil? || timeout == 0
+      len = 0
+      e = Time.now + timeout
+      while len < data.size
+        now = Time.now
+        raise Errno::ETIMEDOUT if now > e
+        l = @socket.write_nonblock(data[len..], exception: false)
+        case l
+        when :wait_readable
+          IO.select([@socket], nil, nil, e - now)  # rubocop:disable Lint/IncompatibleIoSelectWithFiberScheduler
+        when :wait_writable
+          IO.select(nil, [@socket], nil, e - now)  # rubocop:disable Lint/IncompatibleIoSelectWithFiberScheduler
+        else
+          len += l
+        end
+      end
+      return len
     end
 
     # Read EOF packet
-    # === Exception
-    # [ProtocolError] packet is not EOF
+    # @raise [ProtocolError] packet is not EOF
     def read_eof_packet
-      raise ProtocolError, "packet is not EOF" unless read.eof?
+      pkt = read
+      raise ProtocolError, "packet is not EOF" unless pkt.eof?
+      pkt.utiny  # 0xFE
+      _warnings = pkt.ushort
+      @server_status = pkt.ushort
     end
 
     # Send simple command
-    # === Argument
-    # packet :: [String] packet data
-    # === Return
-    # [String] received data
+    # @param packet :: [String] packet data
+    # @return [String] received data
     def simple_command(packet)
-      synchronize do
+      synchronize(before: :READY, after: :READY) do
         reset
         write packet
         read.to_s
       end
-    end
-
-    # Encrypt password
-    # === Argument
-    # plain    :: [String] plain password.
-    # scramble :: [String] scramble code from initial packet.
-    # === Return
-    # [String] encrypted password
-    def encrypt_password(plain, scramble)
-      return "" if plain.nil? or plain.empty?
-      hash_stage1 = Digest::SHA1.digest plain
-      hash_stage2 = Digest::SHA1.digest hash_stage1
-      return hash_stage1.unpack("C*").zip(Digest::SHA1.digest(scramble+hash_stage2).unpack("C*")).map{|a,b| a^b}.pack("C*")
     end
 
     # Initial packet
@@ -584,18 +651,26 @@ class Mysql
         server_capabilities = pkt.ushort
         server_charset = pkt.utiny
         server_status = pkt.ushort
-        _f1 = pkt.read(13)
+        server_capabilities2 = pkt.ushort
+        scramble_length = pkt.utiny
+        _f1 = pkt.read(10)
         rest_scramble_buff = pkt.string
+        auth_plugin = pkt.string
+
+        server_capabilities |= server_capabilities2 << 16
+        scramble_buff.concat rest_scramble_buff
+
         raise ProtocolError, "unsupported version: #{protocol_version}" unless protocol_version == VERSION
         raise ProtocolError, "invalid packet: f0=#{f0}" unless f0 == 0
-        scramble_buff.concat rest_scramble_buff
-        self.new protocol_version, server_version, thread_id, server_capabilities, server_charset, server_status, scramble_buff
+        raise ProtocolError, "invalid packet: scramble_length(#{scramble_length}) != length of scramble(#{scramble_buff.size + 1})" unless scramble_length == scramble_buff.size + 1
+
+        self.new protocol_version, server_version, thread_id, server_capabilities, server_charset, server_status, scramble_buff, auth_plugin
       end
 
-      attr_reader :protocol_version, :server_version, :thread_id, :server_capabilities, :server_charset, :server_status, :scramble_buff
+      attr_reader :protocol_version, :server_version, :thread_id, :server_capabilities, :server_charset, :server_status, :scramble_buff, :auth_plugin
 
       def initialize(*args)
-        @protocol_version, @server_version, @thread_id, @server_capabilities, @server_charset, @server_status, @scramble_buff = args
+        @protocol_version, @server_version, @thread_id, @server_capabilities, @server_charset, @server_status, @scramble_buff, @auth_plugin = args
       end
     end
 
@@ -609,7 +684,10 @@ class Mysql
           server_status = pkt.ushort
           warning_count = pkt.ushort
           message = pkt.lcs
-          return self.new(field_count, affected_rows, insert_id, server_status, warning_count, message)
+          session_track = parse_session_track(pkt.lcs) if server_status & SERVER_SESSION_STATE_CHANGED
+          message = pkt.lcs unless pkt.to_s.empty?
+
+          return self.new(field_count, affected_rows, insert_id, server_status, warning_count, message, session_track)
         elsif field_count.nil?   # LOAD DATA LOCAL INFILE
           return self.new(nil, nil, nil, nil, nil, pkt.to_s)
         else
@@ -617,10 +695,38 @@ class Mysql
         end
       end
 
-      attr_reader :field_count, :affected_rows, :insert_id, :server_status, :warning_count, :message
+      def self.parse_session_track(data)
+        session_track = {}
+        pkt = Packet.new(data.to_s)
+        until pkt.to_s.empty?
+          type = pkt.lcb
+          session_track[type] ||= []
+          case type
+          when SESSION_TRACK_SYSTEM_VARIABLES
+            p = Packet.new(pkt.lcs)
+            session_track[type].push [p.lcs, p.lcs]
+          when SESSION_TRACK_SCHEMA
+            pkt.lcb  # skip
+            session_track[type].push pkt.lcs
+          when SESSION_TRACK_STATE_CHANGE
+            session_track[type].push pkt.lcs
+          when SESSION_TRACK_GTIDS
+            pkt.lcb  # skip
+            pkt.lcb  # skip
+            session_track[type].push pkt.lcs
+          when SESSION_TRACK_TRANSACTION_CHARACTERISTICS, SESSION_TRACK_TRANSACTION_STATE
+            pkt.lcb  # skip
+            session_track[type].push pkt.lcs
+          end
+        end
+        session_track
+      end
+
+      attr_reader :field_count, :affected_rows, :insert_id, :server_status, :warning_count, :message, :session_track
 
       def initialize(*args)
-        @field_count, @affected_rows, @insert_id, @server_status, @warning_count, @message = args
+        @field_count, @affected_rows, @insert_id, @server_status, @warning_count, @message, @session_track = args
+        @session_track ||= {}
       end
     end
 
@@ -675,16 +781,36 @@ class Mysql
 
     # Authentication packet
     class AuthenticationPacket
-      def self.serialize(client_flags, max_packet_size, charset_number, username, scrambled_password, databasename)
-        [
+      def self.serialize(client_flags, max_packet_size, charset_number, username, scrambled_password, databasename, auth_plugin, connect_attrs)
+        data = [
           client_flags,
           max_packet_size,
-          Packet.lcb(charset_number),
+          charset_number,
           "",                   # always 0x00 * 23
           username,
           Packet.lcs(scrambled_password),
-          databasename
-        ].pack("VVa*a23Z*A*Z*")
+        ]
+        pack = +"VVCa23Z*A*"
+        if databasename
+          data.push databasename
+          pack.concat "Z*"
+        end
+        data.push auth_plugin
+        pack.concat "Z*"
+        attr = connect_attrs.map{|k, v| [Packet.lcs(k.to_s), Packet.lcs(v.to_s)]}.flatten.join
+        data.pack(pack) + Packet.lcb(attr.size)+attr
+      end
+    end
+
+    # TLS Authentication packet
+    class TlsAuthenticationPacket
+      def self.serialize(client_flags, max_packet_size, charset_number)
+        [
+          client_flags,
+          max_packet_size,
+          charset_number,
+          "",                   # always 0x00 * 23
+        ].pack("VVCa23")
       end
     end
 
@@ -692,10 +818,10 @@ class Mysql
     class ExecutePacket
       def self.serialize(statement_id, cursor_type, values)
         nbm = null_bitmap values
-        netvalues = ""
+        netvalues = +""
         types = values.map do |v|
           t, n = Protocol.value2net v
-          netvalues.concat n if v
+          netvalues.concat n unless v.nil?
           t
         end
         [Mysql::COM_STMT_EXECUTE, statement_id, cursor_type, 1, nbm, 1, types.pack("v*"), netvalues].pack("CVCVa*Ca*a*")
@@ -705,15 +831,31 @@ class Mysql
       #
       # If values is [1, nil, 2, 3, nil] then returns "\x12"(0b10010).
       def self.null_bitmap(values)
-        bitmap = values.enum_for(:each_slice,8).map do |vals|
-          vals.reverse.inject(0){|b, v|(b << 1 | (v ? 0 : 1))}
+        bitmap = values.enum_for(:each_slice, 8).map do |vals|
+          vals.reverse.inject(0){|b, v| (b << 1 | (v.nil? ? 1 : 0))}
         end
         return bitmap.pack("C*")
       end
+    end
 
+    # Authentication result packet
+    class AuthenticationResultPacket
+      def self.parse(pkt)
+        result = pkt.utiny
+        auth_plugin = pkt.string
+        scramble = pkt.string
+        self.new(result, auth_plugin, scramble)
+      end
+
+      attr_reader :result, :auth_plugin, :scramble
+
+      def initialize(*args)
+        @result, @auth_plugin, @scramble = args
+      end
     end
   end
 
+  # raw record
   class RawRecord
     def initialize(packet, fields, encoding)
       @packet, @fields, @encoding = packet, fields, encoding
@@ -721,43 +863,46 @@ class Mysql
 
     def to_a
       @fields.map do |f|
-        if s = @packet.lcs
-          unless f.type == Field::TYPE_BIT or f.charsetnr == Charset::BINARY_CHARSET_NUMBER
-            s = Charset.convert_encoding(s, @encoding)
-          end
+        s = @packet.lcs
+        if s.nil?
+          nil
+        elsif f.type == Field::TYPE_BIT or f.charsetnr == Charset::BINARY_CHARSET_NUMBER
+          s.b
+        else
+          Charset.convert_encoding(s, @encoding)
         end
-        s
       end
     end
   end
 
+  # prepared statement raw record
   class StmtRawRecord
-    # === Argument
-    # pkt     :: [Packet]
-    # fields  :: [Array of Fields]
-    # encoding:: [Encoding]
+    # @param pkt [Packet]
+    # @param fields [Array of Fields]
+    # @param encoding [Encoding]
     def initialize(packet, fields, encoding)
       @packet, @fields, @encoding = packet, fields, encoding
     end
 
     # Parse statement result packet
-    # === Return
-    # [Array of Object] one record
+    # @return [Array<Object>] one record
     def parse_record_packet
       @packet.utiny  # skip first byte
-      null_bit_map = @packet.read((@fields.length+7+2)/8).unpack("b*").first
+      null_bit_map = @packet.read((@fields.length+7+2)/8).unpack1("b*")
       rec = @fields.each_with_index.map do |f, i|
-        if null_bit_map[i+2] == ?1
+        if null_bit_map[i+2] == '1'
           nil
         else
           unsigned = f.flags & Field::UNSIGNED_FLAG != 0
           v = Protocol.net2value(@packet, f.type, unsigned)
-          if v.is_a? Numeric or v.is_a? Mysql::Time
+          if v.nil? or v.is_a? Numeric or v.is_a? Time or v.is_a? Date
             v
-          elsif f.type == Field::TYPE_BIT or f.charsetnr == Charset::BINARY_CHARSET_NUMBER
+          elsif f.type == Field::TYPE_BIT
             Charset.to_binary(v)
+          elsif v.is_a? String
+            f.charsetnr == Charset::BINARY_CHARSET_NUMBER ? Charset.to_binary(v) : Charset.convert_encoding(v, @encoding)
           else
-            Charset.convert_encoding(v, @encoding)
+            v
           end
         end
       end
@@ -765,6 +910,5 @@ class Mysql
     end
 
     alias to_a parse_record_packet
-
   end
 end

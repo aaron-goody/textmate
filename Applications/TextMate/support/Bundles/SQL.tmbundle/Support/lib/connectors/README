@@ -1,0 +1,11 @@
+Pure-Ruby database drivers used by the SQL bundle (no native code).
+
+mysql.rb, mysql/
+  ruby-mysql 4.2.1 by Tomita Masahiro, MIT license (mysql-license.txt).
+  https://gitlab.com/tmtms/ruby-mysql, tag v4.2.1, commit 5136fcf7611228cf8a30b188a8b728555e9a459c
+  (the same files as the ruby-mysql-4.2.1 gem). Supports mysql_native_password,
+  sha256_password and caching_sha2_password (MySQL 8+ default), TLS.
+  Local change, marked “TextMate:”: mysql/authenticator/{caching_sha2_password,sha256_password}.rb
+  repeat the scramble when XOR-ing passwords of 20 bytes or more for RSA
+  encryption, as the server does (upstream raises TypeError).
+

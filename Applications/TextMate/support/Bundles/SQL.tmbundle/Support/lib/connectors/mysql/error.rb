@@ -1,9 +1,11 @@
 # coding: ascii-8bit
-# frozen_string_literal: false
+
 # Copyright (C) 2003-2010 TOMITA Masahiro
 # mailto:tommy@tmtm.org
 
+# Mysql
 class Mysql
+  # Mysql::Error
   class Error < StandardError
     ERRNO = 0
 
@@ -12,7 +14,7 @@ class Mysql
         errname = errname.to_s
         next unless errname =~ prefix_re
         errno = self.const_get errname
-        excname = errname.sub(prefix_re,'').gsub(/(\A.|_.)([A-Z]+)/){$1+$2.downcase}.gsub(/_/,'')
+        excname = errname.sub(prefix_re, '').gsub(/(\A.|_.)([A-Z]+)/){$1+$2.downcase}.gsub('_', '')
         klass = Class.new self
         klass.const_set 'ERRNO', errno
         self.const_set excname, klass
@@ -21,16 +23,13 @@ class Mysql
       end
     end
 
-    attr_reader :sqlstate, :error
+    attr_reader :sqlstate, :error, :errno
 
-    def initialize(message, sqlstate='HY000')
+    def initialize(message, sqlstate='HY000', errno=nil)
       @sqlstate = sqlstate
       @error = message
+      @errno = errno || self.class::ERRNO
       super message
-    end
-
-    def errno
-      self.class::ERRNO
     end
   end
 
@@ -909,7 +908,7 @@ class Mysql
   end
 
   ServerError.define_error_class(/\AER_/)
-  ServerError::ERROR_MAP.values.each{|v| Mysql.const_set v.name.split(/::/).last, v} # for compatibility
+  ServerError::ERROR_MAP.each_value{|v| Mysql.const_set v.name.split('::').last, v} # for compatibility
 
   # client side error
   class ClientError < Error
@@ -978,7 +977,16 @@ class Mysql
     CR_AUTH_PLUGIN_CANNOT_LOAD               = 2059
     CR_DUPLICATE_CONNECTION_ATTR             = 2060
     CR_AUTH_PLUGIN_ERR                       = 2061
-    CR_ERROR_LAST                            = 2061
+    CR_INSECURE_API_ERR                      = 2062
+    CR_FILE_NAME_TOO_LONG                    = 2063
+    CR_SSL_FIPS_MODE_ERR                     = 2064
+    CR_DEPRECATED_COMPRESSION_NOT_SUPPORTED  = 2065
+    CR_COMPRESSION_WRONGLY_CONFIGURED        = 2066
+    CR_KERBEROS_USER_NOT_FOUND               = 2067
+    CR_LOAD_DATA_LOCAL_INFILE_REJECTED       = 2068
+    CR_LOAD_DATA_LOCAL_INFILE_REALPATH_FAIL  = 2069
+    CR_DNS_SRV_LOOKUP_FAILED                 = 2070
+    CR_ERROR_LAST                            = 2070
   end
 
   ClientError.define_error_class(/\ACR_/)
@@ -986,5 +994,4 @@ class Mysql
   # protocol error
   class ProtocolError < ClientError
   end
-
 end

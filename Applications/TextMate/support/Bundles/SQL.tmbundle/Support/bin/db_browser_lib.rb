@@ -56,24 +56,19 @@ class Connector
 
   def get_mysql(database = nil)
     unless @@connector
-      @@connector = Mysql::new(@settings.host, @settings.user, @settings.password, database || @settings.name, @settings.port)
-      begin
-        encoding = @@connector.query('SELECT @@character_set_database AS server').fetch_hash
-      rescue
-        encoding = {:server => 'utf8'}
-      end
-      @@connector.query('SET NAMES utf8;') if encoding["server"] != 'latin1'
+      # TLS is used when the server offers it (ssl_mode: preferred); without
+      # it, caching_sha2_password’s full authentication needs the server’s RSA
+      # key (get_server_public_key). utf8mb4_general_ci rather than the
+      # default utf8mb4_0900_ai_ci, which servers before MySQL 8 don’t know.
+      @@connector = Mysql.connect(@settings.host, @settings.user, @settings.password, database || @settings.name, @settings.port,
+                                  charset: 'utf8mb4_general_ci', cast: false, get_server_public_key: true)
     end
     @@connector
   end
 
   def get_pgsql(database = nil)
     unless @@connector
-      if defined?(PostgresPR)
-        @@connector = PostgresPR::Connection.new(database || @settings.name, @settings.user, @settings.password, 'tcp://' + @settings.host + ":" + @settings.port.to_s)
-      else
-        @@connector = PGconn.open(@settings.host, @settings.port, "", "", (database || @settings.name), @settings.user, @settings.password.to_s)
-      end
+      @@connector = PostgresPR::Connection.new(database || @settings.name, @settings.user, @settings.password, 'tcp://' + @settings.host + ":" + @settings.port.to_s)
     end
     @@connector
   end
@@ -153,8 +148,7 @@ class Result
     if defined?(Mysql) and @res.is_a? Mysql::Result
       @res.fetch_fields.map do |field|
         {:name => field.name,
-         :type => [Mysql::Field::TYPE_DECIMAL, Mysql::Field::TYPE_TINY, Mysql::Field::TYPE_SHORT,
-                   Mysql::Field::TYPE_LONG, Mysql::Field::TYPE_FLOAT, Mysql::Field::TYPE_DOUBLE].include?(field.type) ? :number : :string }
+         :type => field.is_num? ? :number : :string }
       end
     else
       @res.fields.map{|field| {:name => field.respond_to?(:name) ? field.name : field, :type => :string } }
