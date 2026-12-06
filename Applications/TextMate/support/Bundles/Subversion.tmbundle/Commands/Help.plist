@@ -97,11 +97,7 @@ These commands operate on the active file.
 	
 	Displays the differences between the active file and a different revision of the same file. This command presents you with a list of revisions to choose from.
 	
-## Merging Revisions
-
-*	__Show Available Revisions for Merging__
-
-	Display revisions that can be merged into a selected folder in a project. This command requires the [`svnmerge.py`](http://www.orcaware.com/svn/wiki/Svnmerge.py "svnmerge.py is a tool for automatic branch management") script to be installed and for merge tracking to have been previously initiated.
+## Resolving Conflicts
 
 *	__Resolve Conflicts With FileMerge&amp;hellip;__
 
@@ -126,10 +122,6 @@ These shell variables allow you to tweak the behavior of the certain commands if
 *	`$TM_SVN` (default: `svn`)
 	
 	the path to your svn executable. Must be reachable either as an absolute path or as a relative path from the shell PATH environment variable.
-	
-*	`$TM_SVNMERGE` (default: `svnmerge`)
-	
-	the path to your svnmerge.py script.
 	
 *	`$TM_SVN_DIFF_CMD` (default: not set)
 	

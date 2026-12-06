@@ -376,6 +376,22 @@ class TestSubversion < Minitest::Test
     assert_equal [ 'info', "#{@work}/a b.txt", "#{@work}/file.txt" ], tmsvn_args
   end
 
+  def test_menu_lists_existing_commands
+    info = OSX::PropertyList.load(File.binread(File.join(BUNDLE, 'info.plist')))
+    uuids = Dir.glob(File.join(BUNDLE, '{Commands,Snippets,Macros}', '*')).map { |path| OSX::PropertyList.load(File.binread(path))['uuid'] }
+    menu = info['mainMenu']
+    listed = (menu['items'] + menu['submenus'].values.flat_map { |submenu| submenu['items'] }).grep_v(/\A-+\z/) - menu['submenus'].keys
+    assert_empty listed - uuids, 'menu items without a command'
+    assert_empty uuids - listed, 'commands missing from the menu'
+  end
+
+  def test_no_svnmerge
+    # svnmerge.py (Python 2) is dead; Subversion has tracked merges itself since 1.5.
+    Dir.glob(File.join(BUNDLE, '**', '*')).select { |path| File.file?(path) }.each do |path|
+      refute_match(/svnmerge/i, File.binread(path).force_encoding('UTF-8').scrub, path)
+    end
+  end
+
   def test_commands_use_tmruby
     BundlesTest.ruby_sources(BUNDLE) # sanity: bundle parses
     Dir.glob(File.join(BUNDLE, 'Commands', '*')).each do |path|
