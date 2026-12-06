@@ -3,6 +3,10 @@ require ENV['TM_SUPPORT_PATH'] + "/lib/exit_codes"
 require "#{ENV['TM_SUPPORT_PATH']}/lib/escape"
 require "zlib"
 require "set"
+
+# The C bundle’s completion lists. TM_C_BUNDLE_SUPPORT is not set by TextMate 2, so default to
+# the C bundle next to this one (both ship inside TextMate.app).
+ENV['TM_C_BUNDLE_SUPPORT'] ||= File.expand_path('../../C.tmbundle/Support', __dir__)
 require "#{ENV['TM_SUPPORT_PATH']}/lib/ui"
 
 

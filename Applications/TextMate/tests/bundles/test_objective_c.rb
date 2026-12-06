@@ -195,8 +195,17 @@ class TestObjectiveCBundle < Minitest::Test
     _, err, status = run_command('Cocoa Function Completion.tmCommand',
       env: caret_at_end('  zzqqxx', 'TM_SCOPE' => 'source.objc'))
     assert_equal 206, status.exitstatus
-    # TM_C_BUNDLE_SUPPORT (for C library completions) is not set by anything
     assert_match(/No completion available\z/, err)
+    refute_match(/zgrep|No such file/, err)
+  end
+
+  # C library functions come from the C bundle next to this one (TM_C_BUNDLE_SUPPORT is not set by TextMate).
+  def test_c_library_completion
+    out, err, status = run_command('Cocoa Function Completion.tmCommand',
+      env: caret_at_end('  strncasec', 'TM_SCOPE' => 'source.objc meta.function-with-body.objc meta.block.c'))
+    assert status.success?, err
+    refute_match(/zgrep|No such file/, err)
+    assert_match(/\Amp\(/, out)
   end
 
   # ==================
