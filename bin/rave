@@ -1525,21 +1525,30 @@ module Target
       if sources = target[:ruby_tests] and !sources.empty?
         stamp = File.join(target[:builddir], '_Test', target[:name], 'ruby_test.passed')
 
+        # Helpers built by other targets and placed into this one with ‘files @«target»’ (e.g. par
+        # in the Mail bundle) are built first, and TM_BUILD_DIR tells the tests where to find them.
+        helpers = Array(target[:files]).flat_map { |_, files| files }.grep(/\A@([^\/]+)/) { $1 }.uniq.flat_map do |name|
+          (archs = targets[name]) ? assets_with_executable(archs, targets).map(&:first) : []
+        end
+        # Rules are shared by all configs: derive the build dir from the stamp, «builddir»/_Test/«name»/«stamp».
+        run = "TM_BUILD_DIR=\"$(cd \"$(dirname $out)/../..\" && pwd)\" ruby -w #{__dir__}/run_ruby_tests $in"
+
         rules << {
           name:         'RunRubyTest',
           in:           sources,
           out:          stamp,
-          command:      "ruby -w #{__dir__}/run_ruby_tests $in && touch $out",
+          command:      "#{run} && touch $out",
           description:  "Run Ruby tests for ‘#{target[:name]}’…",
-          dependencies: [ "#{__dir__}/run_ruby_tests", *Array(target[:ruby_test_deps]) ],
+          dependencies: [ "#{__dir__}/run_ruby_tests", *Array(target[:ruby_test_deps]), *helpers ],
           pool:         'console',
         }
 
         rules << {
-          name:        'RunRubyTestAlways',
-          in:          sources,
-          out:         "#{stamp}.always-run",
-          command:     "ruby -w #{__dir__}/run_ruby_tests $in",
+          name:         'RunRubyTestAlways',
+          in:           sources,
+          out:          "#{stamp}.always-run",
+          command:      run,
+          dependencies: helpers,
           description: "Run Ruby tests for ‘#{target[:name]}’…",
           pool:        'console',
         }

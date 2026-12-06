@@ -73,7 +73,7 @@ class TestMail < Minitest::Test
   # The par TextMate builds (Applications/par) and installs into the app’s
   # Mail.tmbundle/Support/bin. Tests use $TM_PAR if set, else a default build.
   def built_par
-    candidates = [ ENV['TM_PAR'], *%w[ release debug ].map { |config| File.expand_path("~/build/textmate/#{config}/Applications/par/par") } ]
+    candidates = [ ENV['TM_PAR'], ENV['TM_BUILD_DIR'] && File.join(ENV['TM_BUILD_DIR'], 'Applications/par/par'), *%w[ release debug ].map { |config| File.expand_path("~/build/textmate/#{config}/Applications/par/par") } ]
     candidates.compact.find { |path| File.file?(path) && File.executable?(path) }
   end
 
