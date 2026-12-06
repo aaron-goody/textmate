@@ -68,4 +68,18 @@ class TestMathBundle < Minitest::Test
     assert_command '11111111', 'Hex to Binary', 'Ff'
     assert_command 'A', 'Binary to Hex', '1010'
   end
+
+  # bc wraps results longer than 70 characters with “\” + newline unless
+  # BC_LINE_LENGTH=0.
+  def test_long_results_are_not_wrapped
+    assert_command '1' + '0' * 100, 'Decimal to Hex', (2**400).to_s
+    assert_command (2**300).to_s(8), 'Decimal to Octal', (2**300).to_s
+    assert_command '1' + '0' * 400, 'Hex to Binary', (2**400).to_s(16)
+    assert_command (2**400).to_s, 'Hex to Decimal', (2**400).to_s(16)
+    assert_command (2**400).to_s(16).upcase, 'Binary to Hex', (2**400).to_s(2)
+    assert_command " = #{2**300 - 1}", 'Subtract Numbers in Line / Selection', "#{2**300} 1"
+    assert_command " = #{2**300}", 'Evaluate Line / Selection', '2^300'
+    assert_command (2**300).to_s, 'Evaluate and Replace Expression', '2^300'
+    assert_command (2**300).to_s, 'Evaluate and Replace Expression (rounded)', '2^300' # exact: a power of 2
+  end
 end

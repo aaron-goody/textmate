@@ -5,7 +5,7 @@
 	<key>beforeRunningCommand</key>
 	<string>nop</string>
 	<key>command</key>
-	<string>#!/bin/sh
+	<string>#!/bin/bash
 
 { osascript -e "tell app \"$(basename "$TM_APP_PATH")\" to quit"
 

@@ -9,7 +9,7 @@
 	<key>beforeRunningCommand</key>
 	<string>nop</string>
 	<key>command</key>
-	<string>#!/bin/sh
+	<string>#!/bin/bash
 if [[ -e "$TM_FILEPATH" ]]; then
 	echo "&lt;base href=\"file://$TM_FILEPATH\"&gt;"
 fi

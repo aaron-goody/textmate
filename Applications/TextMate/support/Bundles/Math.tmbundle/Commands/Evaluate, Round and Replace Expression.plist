@@ -8,7 +8,7 @@
 	<string>#!/usr/bin/env tmruby
 
 expression = STDIN.read.gsub(/(-?\d+)e(-?\d+)/i, '(\1*10^\2)')
-result = IO.popen(['/usr/bin/bc', '-l'], 'r+') do |io|
+result = IO.popen({ 'BC_LINE_LENGTH' => '0' }, ['/usr/bin/bc', '-l'], 'r+') do |io|
   io.write(expression.tr(',', '') + "\n")
   io.close_write
   io.read

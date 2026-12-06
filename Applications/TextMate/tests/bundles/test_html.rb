@@ -83,6 +83,11 @@ class TestHTML < Minitest::Test
     assert out.start_with?('<script type="text/javascript">')
   end
 
+  def test_show_web_preview
+    assert_equal %{<base href="file://#{__FILE__}">\n<p>x</p>}, run_command('Show Web Preview.tmCommand', '<p>x</p>', 'TM_FILEPATH' => __FILE__)
+    assert_equal '<p>x</p>', run_command('Show Web Preview.tmCommand', '<p>x</p>', 'TM_FILEPATH' => '/nonexistent')
+  end
+
   # Expected results are what PHP 8’s strip_tags() returns.
   def test_strip_tags
     strip = ->(html) { run_command('Strip HTML tags.plist', html) }

@@ -5,8 +5,8 @@
 	<key>beforeRunningCommand</key>
 	<string>nop</string>
 	<key>command</key>
-	<string>#!/bin/sh
-bc &lt;&lt;&lt; "ibase=16;obase=2;$(tr '[a-z]' '[A-Z]')"|tr -d \\n
+	<string>#!/bin/bash
+BC_LINE_LENGTH=0 bc &lt;&lt;&lt; "ibase=16;obase=2;$(tr '[a-z]' '[A-Z]')"|tr -d \\n
 </string>
 	<key>fallbackInput</key>
 	<string>word</string>
