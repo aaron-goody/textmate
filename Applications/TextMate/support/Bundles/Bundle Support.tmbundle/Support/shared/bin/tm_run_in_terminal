@@ -1,0 +1,82 @@
+#!/bin/bash
+# Usage: tm_run_in_terminal «command line»
+#
+# Run a command line in the user’s terminal: in iTerm2 or Terminal, the one
+# TM_TERMINAL names (iTerm, iTerm2 or Terminal), else iTerm2 if it is running,
+# else Terminal.
+#
+#   iTerm2    a new tab in the front window, or a new window if it has none
+#   Terminal  a new window; a new tab in the front window if
+#             TM_TERMINAL_USE_TABS is set (Terminal’s AppleScript cannot make
+#             tabs, so this types ⌘T and needs Accessibility access)
+#
+# The command line is typed into the user’s shell (sh, bash, zsh, fish, …), so
+# quote what it contains for that shell, e.g. 'it'\''s'. It is given to
+# osascript as an argument (`on run argv`): it needs no AppleScript escaping.
+
+if (( $# != 1 )); then
+	echo >&2 "usage: ${0##*/} «command line»"
+	exit 64
+fi
+
+app=Terminal
+case "$TM_TERMINAL" in
+	[iI][tT][eE][rR][mM]*) app=iTerm2 ;;
+	'') ps -x -o ucomm= | grep -qx ' *iTerm2 *' && app=iTerm2 ;;
+esac
+
+if [[ $app == iTerm2 ]]; then
+	exec osascript - "$1" <<'APPLESCRIPT'
+on run argv
+	tell application "iTerm2"
+		activate
+		if exists the first window then
+			tell the first window to set newTab to (create tab with default profile)
+		else
+			set newTab to current tab of (create window with default profile)
+		end if
+		tell the current session of newTab to write text (item 1 of argv)
+	end tell
+end run
+APPLESCRIPT
+elif [[ -n $TM_TERMINAL_USE_TABS ]]; then
+	exec osascript - "$1" <<'APPLESCRIPT'
+on run argv
+	tell application "Terminal"
+		activate
+		if not (exists the front window) then
+			do script (item 1 of argv)
+			return
+		end if
+		set tabCount to count tabs of the front window
+	end tell
+	tell application "System Events"
+		repeat 20 times
+			if frontmost of process "Terminal" then exit repeat
+			delay 0.1
+		end repeat
+		tell process "Terminal" to keystroke "t" using command down
+	end tell
+	tell application "Terminal"
+		repeat 20 times
+			if (count tabs of the front window) > tabCount then exit repeat
+			delay 0.1
+		end repeat
+		if (count tabs of the front window) > tabCount then
+			do script (item 1 of argv) in the selected tab of the front window
+		else
+			do script (item 1 of argv)
+		end if
+	end tell
+end run
+APPLESCRIPT
+else
+	exec osascript - "$1" <<'APPLESCRIPT'
+on run argv
+	tell application "Terminal"
+		activate
+		do script (item 1 of argv)
+	end tell
+end run
+APPLESCRIPT
+fi
