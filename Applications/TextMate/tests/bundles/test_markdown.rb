@@ -196,6 +196,63 @@ class TestMarkdown < Minitest::Test
   # = Preview =
   # ===========
 
+  # ======================
+  # = Convert to HTML etc. =
+  # ======================
+
+  def test_convert_document_to_html
+    BundleSupportTest.skip_unless_cmark(self)
+    doc = "# Grüße, *Welt* & \"co\"\n\nIt's -- done.\n\n## A/B_c-d\n\n| a |\n|---|\n| b |\n"
+    out = run_command('Convert Document to HTML.plist', doc)
+    assert_equal <<~HTML, out
+      <h1 id="gre_welt_co">Grüße, <em>Welt</em> &amp; “co”</h1>
+      <p>It’s – done.</p>
+      <h2 id="a_b_c_d">A/B_c-d</h2>
+      <table>
+      <thead>
+      <tr>
+      <th>a</th>
+      </tr>
+      </thead>
+      <tbody>
+      <tr>
+      <td>b</td>
+      </tr>
+      </tbody>
+      </table>
+    HTML
+
+    # another processor, and a SmartyPants-like filter after it
+    Dir.mktmpdir do |dir|
+      fake = File.join(dir, 'fake_markdown')
+      File.write(fake, "#!/bin/sh\nsed -e 's|# \\(.*\\)|<h1>\\1 y</h1>|'\n")
+      File.chmod(0755, fake)
+      out = run_command('Convert Document to HTML.plist', "# x\n", 'TM_MARKDOWN' => fake, 'TM_SMARTYPANTS' => 'tr x X')
+      assert_equal %Q{<h1 id="x_y">X y</h1>\n}, out
+    end
+  end
+
+  def test_syntax_cheat_sheet
+    BundleSupportTest.skip_unless_cmark(self)
+    code = OSX::PropertyList.load(File.binread(File.join(BUNDLE, 'Commands', 'Syntax Cheat Sheet.tmCommand')))['command']
+    env = { 'TM_SUPPORT_PATH' => BundleSupportTest::SUPPORT, 'TM_BUNDLE_SUPPORT' => File.join(BUNDLE, 'Support'), 'TM_BUNDLED_RUBY' => RbConfig.ruby, 'TM_THEME_PATH' => THEMES }
+    out, err, status = Open3.capture3(env, '/bin/bash', '-c', %Q{. "$TM_SUPPORT_PATH/lib/bash_init.sh"\n#{code}})
+    assert status.success?, err
+    assert_empty err
+    assert_includes out, '<title>Markdown Cheat Sheet</title>'
+    assert_includes out, '<h2>Phrase Emphasis</h2>'
+    assert_includes out, '</html>'
+  end
+
+  def test_image_tag_drag
+    item = OSX::PropertyList.load(File.binread(File.join(BUNDLE, 'DragCommands', 'Image Tag.plist')))
+    env = { 'TM_SUPPORT_PATH' => BundleSupportTest::SUPPORT, 'TM_BUNDLED_RUBY' => RbConfig.ruby, 'TM_DROPPED_FILE' => '/site/img/été_photo-of my cat.2.png', 'TM_DROPPED_FILE_STRIP_ROOT' => '/site/' }
+    out, err, status = Open3.capture3(env, 'bash', '-c', item['command'])
+    assert status.success?, err
+    assert_empty err
+    assert_equal '![${1:Été Photo Of My Cat.2}](img/été_photo-of%20my%20cat.2.png)', out.force_encoding('UTF-8')
+  end
+
   # Rendered by cmark-gfm (Bundle Support’s bin/markdown_to_html), or $TM_MARKDOWN.
   def test_preview
     BundleSupportTest.skip_unless_cmark(self)

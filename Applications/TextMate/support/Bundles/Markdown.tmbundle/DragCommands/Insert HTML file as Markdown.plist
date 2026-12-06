@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
 	<key>command</key>
-	<string>PYTHONDONTWRITEBYTECODE=1 python3 "$TM_BUNDLE_SUPPORT/bin/html2text.py" --decode-errors=replace &lt;"$TM_DROPPED_FILE"|perl -pe 's/\\/\\\\/g; s/`/\\`/g; s/\$/\\\$/g'</string>
+	<string>PYTHONDONTWRITEBYTECODE=1 python3 "$TM_BUNDLE_SUPPORT/bin/html2text.py" --decode-errors=replace &lt;"$TM_DROPPED_FILE"|LC_ALL=C sed -e 's/[\\`$]/\\&amp;/g'</string>
 	<key>draggedFileExtensions</key>
 	<array>
 		<string>html</string>

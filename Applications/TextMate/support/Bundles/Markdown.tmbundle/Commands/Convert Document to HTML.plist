@@ -10,16 +10,27 @@
 # web-log editor like Ecto or MarsEdit.  You can write in markdown
 # and then convert back to html before save and close.
 
-${TM_MARKDOWN:-Markdown.pl}|${TM_SMARTYPANTS:-SmartyPants.pl}|perl -pe '
+# CommonMark with GitHub’s extensions and smart punctuation (Bundle Support’s
+# markdown_to_html, cmark-gfm) unless TM_MARKDOWN names another processor;
+# then TM_SMARTYPANTS, if set.
+if [[ -n "$TM_MARKDOWN" ]]; then
+	$TM_MARKDOWN
+else
+	"$TM_SUPPORT_PATH/bin/markdown_to_html" --smart
+fi | ${TM_SMARTYPANTS:-cat} | "$TM_SUPPORT_PATH/bin/tmruby" -e '
 	# make &lt;h1&gt;Header&lt;/h1&gt; into &lt;h1 id="header"&gt;Header&lt;/h1&gt;
 	# so that we can link to page#header
-	if(($tag, $title) = /&lt;(h[1-6])&gt;(.*?)&lt;\/\1&gt;/) {
-		$_ = $title;
-		s/&lt;[^&gt;]+&gt;|&amp;\w+;//g;	# remove tag and entities
-		s/[^-_ \/\w]//g;		# remove all but word and separators
-		s/[-_ \/]+/_/g;		# collapse all separators into _
-		$_ = "&lt;$tag id=\"" . (lc $_) . "\"&gt;$title&lt;/$tag&gt;\n";
-	}'
+	$stdin.binmode
+	$stdin.each_line do |line|
+		if line =~ %r{&lt;(h[1-6])&gt;(.*?)&lt;/\1&gt;}
+			tag, title = $1, $2
+			id = title.gsub(/&lt;[^&gt;]+&gt;|&amp;\w+;/, "") # remove tags and entities
+			id = id.gsub(/[^-_ \/\w]/, "")         # remove all but word and separators
+			id = id.gsub(/[-_ \/]+/, "_")          # collapse all separators into _
+			line = %Q{&lt;#{tag} id="#{id.downcase}"&gt;#{title}&lt;/#{tag}&gt;\n}
+		end
+		print line
+	end'
 </string>
 	<key>fallbackInput</key>
 	<string>document</string>

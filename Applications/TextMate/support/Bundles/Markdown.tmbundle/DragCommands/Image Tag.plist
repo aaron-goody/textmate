@@ -6,7 +6,7 @@
 	<string>#!/usr/bin/env bash
 
 base=${TM_DROPPED_FILE##*/}
-alt=$(tr &lt;&lt;&lt;${base%.*} '[_-]' ' '|perl -pe 's/(\w+)/\u$1/g')
+alt=$(tr &lt;&lt;&lt;${base%.*} '[_-]' ' '|"$TM_SUPPORT_PATH/bin/tmruby" -e 'print $stdin.set_encoding("UTF-8").read.scrub.gsub(/[[:word:]]+/) { |w| w[0].upcase + w[1..] }')
 if [ -n "$TM_DROPPED_FILE_STRIP_ROOT" ]
 then
 	file=$(sed -e "s|^$TM_DROPPED_FILE_STRIP_ROOT||" &lt;&lt;&lt; $TM_DROPPED_FILE);
