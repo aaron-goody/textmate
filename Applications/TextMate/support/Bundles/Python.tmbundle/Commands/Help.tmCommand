@@ -11,7 +11,7 @@
 . "$TM_SUPPORT_PATH/lib/webpreview.sh"
 html_header "Python Bundle Help" "Python"
 
-Markdown.pl &lt;&lt;'EOF'
+"$TM_SUPPORT_PATH/bin/markdown_to_html" &lt;&lt;'EOF'
 
 ## Which Python is used
 
