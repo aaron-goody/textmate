@@ -3,6 +3,7 @@
 
 $LOAD_PATH << ENV['TM_SUPPORT_PATH'] + "/lib"
 require 'progress'
+require 'open3'
 
 module Mercurial
    def Mercurial.diff_active_file( revision, command )
@@ -18,7 +19,7 @@ module Mercurial
          revs = revision.gsub( '-r', '' ).split( ' ' )
          
          
-         the_diff = %x{cd "#{work_path}";"#{hg}" diff #{revision} "#{target_path}"}
+         the_diff, = Open3.capture2({ "HGPLAIN" => "1" }, hg, "diff", *revision.split, "--", target_path, chdir: work_path || Dir.pwd)
 
          
          unless the_diff.empty?     

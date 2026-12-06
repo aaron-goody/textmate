@@ -274,6 +274,18 @@ class TestMercurial < Minitest::Test
     assert_includes out, "@@ -1 +1 @@\n-a\n+b"
   end
 
+  def test_diff_file_names_are_not_shell_code
+    fake('hg', "#!/bin/sh\nfor arg in \"$@\"; do printf '%s\\n' \"$arg\"; done > \"#{@dir}/hg.args\"\nprintf 'diff -r 1234abcd x\\n-a\\n+b\\n'\n")
+    path = File.join(@work, 'a "$(touch PWNED)" b.txt')
+    { 'hg_diff' => [ "diff", "-r3", "--", path ], 'hg_extdiff' => [ "opendiff", "-r3", "--", path ] }.each do |lib, args|
+      code = "require '#{lib}'; Mercurial::diff_active_file('-r3', 'Diff With Revision')"
+      _, err, status = Open3.capture3(env('DIALOG' => File.join(@bin, 'dialog'), 'TM_FILEPATH' => path, 'TM_HG_EXT_DIFF' => 'opendiff'), RbConfig.ruby, '-I', SUPPORT, '-e', code, chdir: @work)
+      assert [ 0, 206 ].include?(status.exitstatus), err
+      assert_equal args, File.read(File.join(@dir, 'hg.args')).split("\n"), lib
+    end
+    refute File.exist?(File.join(@work, 'PWNED'))
+  end
+
   def test_formated_date
     out, err, = Open3.capture3(env, RbConfig.ruby, '-w', '-e', <<~'RUBY')
       require ENV['TM_BUNDLE_SUPPORT'] + '/hg_helper.rb'
