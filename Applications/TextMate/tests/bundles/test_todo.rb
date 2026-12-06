@@ -73,7 +73,7 @@ class TestTODOBundle < Minitest::Test
       assert_includes out, "txmt://open/?url=file://#{dir.gsub("-", "%2D")}/sub%20dir/x.c&amp;line=1"
       assert_includes out, "txmt://open/?url=file://#{dir.gsub("-", "%2D")}/main.rb&amp;line=2"
       # radar links are rendered as links
-      assert_includes out, '&lt;<a href="http://openradar.appspot.com/1234" target="_blank">rdar://1234</a>&gt; here'
+      assert_includes out, '&lt;<a href="https://openradar.appspot.com/1234" target="_blank">rdar://1234</a>&gt; here'
       assert_includes out, '.bg_FIXME {background-color: #A00000;'
       assert_includes out, 'window["_todo"]["FIXME"][0] = "broken &amp; slow";'
     end

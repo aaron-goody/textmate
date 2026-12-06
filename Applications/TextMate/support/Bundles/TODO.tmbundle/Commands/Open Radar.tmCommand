@@ -10,7 +10,7 @@
 link = STDIN.read
 
 if link =~ %r{ra?dar://(?:problem/)?([0-9]+)}
-  %x{ open "http://openradar.appspot.com/#{$1}" }
+  %x{ open "https://openradar.appspot.com/#{$1}" }
 else
   puts "Error parsing issue number: #{link}"
 end

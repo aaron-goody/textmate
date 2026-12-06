@@ -24,7 +24,7 @@ class TestCSSBundle < Minitest::Test
   def test_validate_selected_css
     out, err, status = run_command('Validate Selected CSS.plist', stdin: %{<style>a { color: red; } /* ü */</style>})
     assert status.success?, err
-    assert_equal %{<html><head><meta http-equiv="Refresh" content="0; URL=http://jigsaw.w3.org/css-validator/validator?warning=1&profile=none&usermedium=all&text=} +
+    assert_equal %{<html><head><meta http-equiv="Refresh" content="0; URL=https://jigsaw.w3.org/css-validator/validator?warning=1&profile=none&usermedium=all&text=} +
       %{a+%7b+color%3a+red%3b+%7d+%2f%2a+%c3%bc+%2a%2f#errors"></head><body></body></html>\n}, out
   end
 
