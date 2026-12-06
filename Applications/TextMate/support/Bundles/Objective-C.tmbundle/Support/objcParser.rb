@@ -1,4 +1,4 @@
-#!/usr/bin/env ruby18
+#!/usr/bin/env tmruby
 require "#{ENV['TM_SUPPORT_PATH']}/lib/escape"
 require ENV['TM_SUPPORT_PATH'] + "/lib/exit_codes"
 
@@ -76,7 +76,7 @@ class Lexer
   private
   
   def reset(*attrs)
-    @buffer   = String.new if attrs.empty? or attrs.include? :buffer
+    @buffer   = +'' if attrs.empty? or attrs.include? :buffer
     @tokens   = Array.new  if attrs.empty? or attrs.include? :tokens
     @finished = false      if attrs.empty? or attrs.include? :finished
   end
@@ -96,7 +96,6 @@ class ObjcParser
 
     a = @list.pop
     endings = [:close,:post_op,:at_string,:at_selector,:identifier]
-openings = [:open,:return,:control]
     if a.tt == :identifier && !@list.empty? && endings.include?(@list[-1].tt)
       insert_point = find_object_start
     else
@@ -137,7 +136,7 @@ return false
     fileNames = ["#{ENV['TM_BUNDLE_SUPPORT']}/CocoaMethods.txt.gz"]
     userMethods = "#{ENV['TM_PROJECT_DIRECTORY']}/.methods.TM_Completions.txt.gz"
 
-    fileNames += [userMethods] if File.exists? userMethods
+    fileNames += [userMethods] if File.exist? userMethods
     candidates = []
     fileNames.each do |fileName|
       zGrepped = %x{zgrep ^#{e_sh methodName }[[:space:]] #{e_sh fileName }}

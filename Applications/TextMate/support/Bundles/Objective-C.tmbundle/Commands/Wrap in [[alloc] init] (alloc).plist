@@ -5,18 +5,18 @@
 	<key>beforeRunningCommand</key>
 	<string>nop</string>
 	<key>command</key>
-	<string>#!/usr/bin/env ruby18
+	<string>#!/usr/bin/env tmruby
 
 def e (str); str.gsub(/[$`\\]/, '\\\\\0'); end
 
 line = STDIN.read
-col = ENV['TM_LINE_INDEX'].to_i
+col = ENV['TM_LINE_INDEX'].to_i # counts bytes
 
-left, right = line[0...col], line[col..-1]
+left, right = line.byteslice(0...col), line.byteslice(col..-1)
 
 if left =~ /(.*?)(\[)?(\w+)\s+$/ then
   lead, bracket, cl = $1, $2, $3
-  right = line[col+1..-1] unless bracket.nil?
+  right = line.byteslice(col+1..-1) unless bracket.nil?
   if ENV.has_key?('TM_OBJC_MRR')
     print "#{e lead}${1/.+/[/}[[#{e cl} alloc] init$2]${1: autorelease]}"
   else

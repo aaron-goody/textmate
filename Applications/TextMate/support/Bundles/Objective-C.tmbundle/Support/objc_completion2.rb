@@ -1,4 +1,4 @@
-#!/usr/bin/env ruby18
+#!/usr/bin/env tmruby
 require ENV['TM_SUPPORT_PATH'] + "/lib/exit_codes"
 require "#{ENV['TM_SUPPORT_PATH']}/lib/escape"
 require "zlib"
@@ -19,7 +19,6 @@ class ExternalSnippetizer
     cand = cand.strip
     oldstuff = cand[0..-1].split("\t")
     stuff = cand[start..-1].split("\t")
-    stuffSize = stuff[0].size
     if oldstuff[0].count(":") == 1
       out = "${0:#{stuff[6]}}"
     elsif oldstuff[0].count(":") > 1
@@ -142,7 +141,7 @@ class ObjCFallbackCompletion
 
   def methodNames(line )
     up =-1
-    list = ""
+    list = +""
     pat = /("(\\.|[^"\\])*"|\[|\]|@selector\([^\)]*\)|[a-zA-Z][a-zA-Z0-9]*:)/
     match_iter(pat , line) do |tok, beg, len|
       t = tok[0].chr
@@ -199,7 +198,7 @@ class ObjCFallbackCompletion
     end
     r = nil
     par = ObjcParser.new(tokenList)
-    b, has_message = par.find_object_start
+    b, _has_message = par.find_object_start
 
     unless b.nil?
       if k = line[b..-1].match(/^((?:const\s+)?(?:([_a-z])|([A-Z]))[a-zA-Z0-9_]*)|(\[)/)
@@ -353,15 +352,21 @@ class ObjCFallbackCompletion
     end
   end
 
+  # TM_LINE_INDEX and friends count bytes of the current line; Ruby
+  # indexes strings by character.
+  def line_chars(var)
+    ENV['TM_CURRENT_LINE'].to_s.byteslice(0, ENV[var].to_i).to_s.length
+  end
+
   def print
 
     line = @line
 
     if ENV['TM_INPUT_START_LINE_INDEX']
-      caret_placement = ENV['TM_LINE_INDEX'].to_i - 1
-      caret_placement += ENV['TM_INPUT_START_LINE_INDEX'].to_i if ENV['TM_INPUT_START_LINE'] == ENV['TM_LINE_NUMBER']
+      caret_placement = line_chars('TM_LINE_INDEX') - 1
+      caret_placement += line_chars('TM_INPUT_START_LINE_INDEX') if ENV['TM_INPUT_START_LINE'] == ENV['TM_LINE_NUMBER']
     else
-      caret_placement = ENV['TM_LINE_INDEX'].to_i - 1
+      caret_placement = line_chars('TM_LINE_INDEX') - 1
     end
 
     if line[1+caret_placement..-1].nil?
@@ -381,7 +386,7 @@ class ObjCFallbackCompletion
       files = [["#{e_sh ENV['TM_BUNDLE_SUPPORT']}/CocoaClassesWithAncestry.txt.gz",false,false, :classes]]
       files += [["#{e_sh ENV['TM_BUNDLE_SUPPORT']}/CocoaTypes.txt.gz", true, false, :constant]] if ENV['TM_SCOPE'].include?("meta.scope.interface.objc")
       userClasses = ["#{ENV['TM_PROJECT_DIRECTORY']}/.classes.TM_Completions.txt.gz", false,false,:constant]
-      files += [userClasses] if File.exists? userClasses[0]
+      files += [userClasses] if File.exist? userClasses[0]
       if ENV['TM_SCOPE'].include?("meta.function.objc")
         star = true
         files += [[ "#{e_sh ENV['TM_BUNDLE_SUPPORT']}/CocoaTypes.txt.gz",true,false, :constant]]
@@ -480,7 +485,7 @@ class ObjCMethodCompletion
     end
     if stuff[0].count(":") > 0
       name_array = stuff[0].split(":")
-      out = ""
+      out = +""
       begin
         stuff[-(name_array.size)..-1].each_with_index do |arg,i|
           out << name_array[i] +  ":("+ arg.gsub(/ \*/,(ENV['TM_C_POINTER'] || " *").rstrip)+") "
@@ -504,7 +509,7 @@ class ObjCMethodCompletion
 
       name_array = stuff[0].split(":")
       name_array = [""] if name_array.empty?
-      out = ""
+      out = +""
       begin
         stuff[-(name_array.size)..-1].each_with_index do |arg,i|
           if (name_array.size == (i+1))
@@ -616,14 +621,14 @@ class ObjCMethodCompletion
     if types == :classes
       userClasses = "#{ENV['TM_PROJECT_DIRECTORY']}/.classes.TM_Completions.txt.gz"
       fileNames = ["#{ENV['TM_BUNDLE_SUPPORT']}/CocoaClassesWithAncestry.txt.gz"]
-      fileNames += [userClasses] if File.exists? userClasses
+      fileNames += [userClasses] if File.exist? userClasses
     elsif types == :functions
       fileNames = "#{ENV['TM_BUNDLE_SUPPORT']}/CocoaFunctions.txt.gz"
     elsif types == :methods
       fileNames = ["#{ENV['TM_BUNDLE_SUPPORT']}/CocoaMethods.txt.gz"]
       userMethods = "#{ENV['TM_PROJECT_DIRECTORY']}/.methods.TM_Completions.txt.gz"
 
-      fileNames += [userMethods] if File.exists? userMethods
+      fileNames += [userMethods] if File.exist? userMethods
     elsif types == :constants
       fileNames = "#{ENV['TM_BUNDLE_SUPPORT']}/CocoaConstants.txt.gz"
     elsif types == :anonymous
@@ -644,7 +649,7 @@ class ObjCMethodCompletion
 
     candidates = []
     if obType && obType == :initObject
-      if methodSearch.match /^(i(n(i(t([A-Z]\w*)?)?)?)?)?(\[\[:alpha:\]:\])?$/
+      if methodSearch.match(/^(i(n(i(t([A-Z]\w*)?)?)?)?)?(\[\[:alpha:\]:\])?$/)
         methodSearch = "init(\b|[A-Z])" unless methodSearch.match(/^init(\b|[A-Z])/)
       end
     end
@@ -653,7 +658,7 @@ class ObjCMethodCompletion
 
     n = []
     k = (/^#{methodSearch}/)
-    fileNames.each do |fileName|
+    Array(fileNames).each do |fileName|
       z = Zlib::GzipReader.open(fileName).each do |l|
         if l =~k
 
@@ -687,7 +692,7 @@ class ObjCMethodCompletion
 
   def methodNames(line )
     up =-1
-    list = ""
+    list = +""
     pat = /("(\\.|[^"\\])*"|\[|\]|@selector\([^\)]*\)|[a-zA-Z][a-zA-Z0-9]*:)/
     match_iter(pat , line) do |tok, beg, len|
       t = tok[0].chr
@@ -706,7 +711,7 @@ class ObjCMethodCompletion
     rules = open("#{ENV['TM_BUNDLE_SUPPORT']}/SpecialRules.txt","r").read.split("\n")
     arg_types = nil
     rules.each do |rule|
-      sMn, sCn, sIMn, sTy = rule.split("!")
+      sMn, sCn, _sIMn, sTy = rule.split("!")
       # sCn = nil if sCn.empty?
       if(mn == sMn && (sCn == "" || (sCn != "" && sCn.split("|").include?(typeName))))
         arg_types = sTy.split("|")
@@ -721,7 +726,7 @@ class ObjCMethodCompletion
       candidates += candidate_list(search, types, :functions)
       candidates += candidate_list(search, types, :constants)
       # puts candidates.inspect.gsub(",","\n")
-      res = c_popup_gen(candidates, search, arg_types)
+      c_popup_gen(candidates, search, arg_types)
     else
       candidates = candidate_list(mn, nil, :methods)
       if typeName
@@ -746,7 +751,7 @@ class ObjCMethodCompletion
       # puts candidates.inspect.gsub(",","\n")
       TextMate.exit_show_tool_tip "No completion available" if candidates.empty?
 
-      res = c_popup_gen(candidates, search, arg_types)
+      c_popup_gen(candidates, search, arg_types)
     end
   end
 
@@ -761,7 +766,7 @@ class ObjCMethodCompletion
       l = k.post_match.scan(/([A-Z]\w+)\s*\*\s*(\w+(?:\s*\,\s*\*\s*\w+)*)/)
       l.each do |e|
         e[1].split(/\s*,\s*\*\s*/).each do |item|
-          if e[0].match /\*/
+          if e[0].match(/\*/)
             h[item] = e[0] + ' *'
           else
             h[item] = e[0]
@@ -778,7 +783,7 @@ class ObjCMethodCompletion
       typeName = h[var].match(/[A-Za-z0-1]*/)[0]
       obType = :instanceMethod
       list = list_from_shell_command(typeName, obType)
-      if list.nil? && File.exists?(userClasses = "#{ENV['TM_PROJECT_DIRECTORY']}/.classes.TM_Completions.txt.gz")
+      if list.nil? && File.exist?(userClasses = "#{ENV['TM_PROJECT_DIRECTORY']}/.classes.TM_Completions.txt.gz")
         candidates = %x{ zgrep ^#{e_sh h[var] + "[[:space:]]" } #{e_sh userClasses} }.split("\n")
         unless candidates.empty?
           list = Set.new
@@ -865,7 +870,7 @@ class ObjCMethodCompletion
     caret_placement = @car
     line = @line
     secondhalf = line.scan(/./mu)[1+caret_placement..-1].join
-    bc = secondhalf.match /\A[a-zA-Z0-9_]+(:)?/
+    bc = secondhalf.match(/\A[a-zA-Z0-9_]+(:)?/)
     if bc
       backContext = "[[:alnum:]]*" + bc[0]
       bcL = bc[0].length
@@ -888,7 +893,6 @@ class ObjCMethodCompletion
 
     mline = line.gsub(/\n/, " ")
     # find Nested method
-    up = 0
     start = [0]
     # Count [
     fromstart = mline.scan(/./u)[0..caret_placement].join
@@ -922,7 +926,7 @@ class ObjCMethodCompletion
       # [obj mess^]
       t = mline[start[-1]..k.begin(0)-1+start[-1]]
       if t.match alpha_and_space
-        candidates = candidates_or_exit( mn +k[0] + (backContext || "[[:alnum:]:]"), list, :methods)
+        candidates = candidates_or_exit( mn + k[0] + (backContext || "[[:alnum:]:]"), list, :methods)
         res =pop_up(candidates, mn, k[0])
         [res , (backContext && (res != "$0") ? bcL : 0)]
         # [NSOb^]

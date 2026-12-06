@@ -42,7 +42,7 @@ class Ref
 	end
 
 	def exists?
-		File.exists?(url.split('#').first)
+		File.exist?(url.split('#').first)
 	end
 
 	# Test if we are referring to documentation about the same
@@ -67,7 +67,7 @@ end
 def parts_of_reference (docset, ref_str)
 	ref = ref_str.split
 	if ref.length != 2
-		TextMate.exit_show_tool_tip "Cannot parse reference: #{str}"
+		TextMate.exit_show_tool_tip "Cannot parse reference: #{ref_str}"
 	end
 
 	language, type, klass, thing = ref[0].split('/')
@@ -100,6 +100,8 @@ end
 
 def show_document (results, query)
 	if results.nil? || results.empty?
+		# Xcode 9 removed docsetutil and the documentation sets it searched.
+		TextMate.exit_show_tool_tip "Cannot find documentation for: #{query}\n\nCocoa documentation lookup needs Xcode documentation sets (docsetutil), which current Xcode versions no longer install." if DOCSETS.empty?
 		TextMate.exit_show_tool_tip "Cannot find documentation for: #{query}"
 	elsif results.length == 1
 		url = results[0].url
@@ -141,7 +143,7 @@ Cxx = Struct.new(:url, :language, :title, :klass)
 
 def cxx_lookup (query)
   # find . -path './algorithm/start' -prune -or -type f -regex '\./.*/.*' -print|perl -pe 's|^./||; s|^algorithm/([a-z0-9_]+)$|$1\tstd::$1\thttp://www.cppreference.com/wiki/stl/$&|; s|^([a-z_]+)/start$|$1\tstd::$1\thttp://www.cppreference.com/wiki/stl/$&|; s|^([a-z_]+)/([a-z0-9_]+)$|$2\tstd::$1::$2\thttp://www.cppreference.com/wiki/stl/$&|'
-  File.open("#{ENV['TM_BUNDLE_SUPPORT']}/CppReferenceWiki.tsf").grep(/^#{Regexp.escape query}\t([^\t]+)\t([^\t]+)$/) do
+  File.open("#{ENV['TM_BUNDLE_SUPPORT']}/CppReferenceWiki.tsf").grep(/^#{Regexp.escape query}\t([^\t]+)\t([^\t\n]+)$/) do
     Cxx.new($2, 'C++', $1, query)
   end
 end

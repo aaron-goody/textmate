@@ -7,7 +7,7 @@
 	<key>bundleUUID</key>
 	<string>4679484F-6227-11D9-BFB1-000D93589AF6</string>
 	<key>command</key>
-	<string>#!/usr/bin/env ruby18
+	<string>#!/usr/bin/env tmruby
 require ENV['TM_SUPPORT_PATH'] + "/lib/exit_codes"
 require "#{ENV['TM_SUPPORT_PATH']}/lib/escape"
 
@@ -26,7 +26,7 @@ def prettify(cand, call)
   stuff = cand.split("\t")
   if stuff[0].count(":") &gt; 0
     name_array = stuff[0].split(":")
-    out = ""
+    out = +""
     begin
       stuff[-(name_array.size)..-1].each_with_index do |arg,i|
         if arg == "SEL"
@@ -53,7 +53,7 @@ start = 0
 
     name_array = stuff[0].split(":")
     name_array = [""] if name_array.empty? 
-    out = ""
+    out = +""
     begin
       stuff[-(name_array.size)..-1].each_with_index do |arg,i|
           if arg == "SEL"
@@ -126,7 +126,7 @@ end
 def show_dialog(prettyCandidates,start,&amp;snip_gen)
     require "#{ENV['TM_SUPPORT_PATH']}/lib/osx/plist"
     pl = {'menuItems' =&gt; prettyCandidates.map { |pretty,junk, full | { 'title' =&gt; pretty, 'cand' =&gt; full} }}
-    io = open('|"$DIALOG" -u', "r+")
+    io = IO.popen([ENV['DIALOG'], '-u'], "r+")
     io &lt;&lt;  pl.to_plist
     io.close_write
     res = OSX::PropertyList::load(io.read)
@@ -172,7 +172,7 @@ end
 methodDeclaration = /^((?:\+|-)\s*)([a-zA-Z][a-zA-Z0-9:]*)$/
 
 if k = line.match(methodDeclaration)
-  candidates = candidates_or_exit( k[2], nil, "CocoaMethods.txt.gz")
+  candidates = candidates_or_exit( k[2], nil, ["CocoaMethods.txt.gz"])
   res =pop_up(candidates, k[2])
   TextMate.exit_discard if res == "$0"
   print k[1] + res

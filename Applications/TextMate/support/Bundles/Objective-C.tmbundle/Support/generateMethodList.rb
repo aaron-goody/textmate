@@ -1,4 +1,4 @@
-#!/usr/bin/env ruby18
+#!/usr/bin/env tmruby
 # run with find /System/Library/Frameworks/*.framework -name \*.h -print0 | ruby generateMethodList.rb
 translate = {"Message" => "Me",
 "AddressBook" => "AB",
@@ -56,7 +56,7 @@ require 'optparse'
 
 p options
 def method_parse(k)
-  l = k.scan /(\-|\+)\s*\((([^\(\)]|\([^\)]*\))*)\)|\((([^\(\)]|\([^\)]*\))*)\)\s*[a-zA-Z][a-zA-Z0-9]*|(([a-zA-Z][a-zA-Z0-9]*)?:)/
+  l = k.scan(/(\-|\+)\s*\((([^\(\)]|\([^\)]*\))*)\)|\((([^\(\)]|\([^\)]*\))*)\)\s*[a-zA-Z][a-zA-Z0-9]*|(([a-zA-Z][a-zA-Z0-9]*)?:)/)
   types = l.select {|item| item[1] || item[3] }.collect{|item| (item[1] || item[3]).gsub(/(\w)\*/,'\1 *') }
 
   methodList = l.reject {|item| item[5].nil? }.collect{|item| item[5] }
@@ -131,13 +131,13 @@ headers.each do |name|
   unless framework == "JavaVM" || framework == "vecLib"
     #puts name
   open(name) do |file|
-    str = file.read
+    str = file.read.scrub # headers are not always valid UTF-8
     while m = str.match(rgxp)
       str = m[0] + m.post_match
       if m[2]
-        k = str.match /@interface(?:\s|\n)+(\w+)(?:\s*:\s*(\w+))?[^\n]*/
+        k = str.match(/@interface(?:\s|\n)+(\w+)(?:\s*:\s*(\w+))?[^\n]*/)
         if k
-        methodType = "dm" if k[0].match /\(\s*\w*[Dd]elegate\w*\s*\)/
+        methodType = "dm" if k[0].match(/\(\s*\w*[Dd]elegate\w*\s*\)/)
           className = k[1]
           if translate[framework]
             frameworkName = translate[framework]
@@ -160,7 +160,7 @@ headers.each do |name|
         inClass = false
         str = m.post_match
       elsif m[4]
-        k = str.match /[^;{]+?(;|\{)/
+        k = str.match(/[^;{]+?(;|\{)/)
         if inClass && k
           methodName, types = method_parse(k[0])
           na = className
@@ -195,7 +195,7 @@ headers.each do |name|
         end
         str = m.post_match
       elsif m[8]
-        k = str.match /@protocol\s+(\w+)[^\n]*/
+        k = str.match(/@protocol\s+(\w+)[^\n]*/)
         if k
           className = k[1]
           classType = "Pr"

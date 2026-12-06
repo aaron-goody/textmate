@@ -7,7 +7,7 @@
 	<key>bundleUUID</key>
 	<string>4679484F-6227-11D9-BFB1-000D93589AF6</string>
 	<key>command</key>
-	<string>#!/usr/bin/env ruby18
+	<string>#!/usr/bin/env tmruby
 require "#{ENV['TM_SUPPORT_PATH']}/lib/escape"
 require ENV['TM_SUPPORT_PATH'] + "/lib/exit_codes"
 
@@ -85,7 +85,7 @@ class Lexer
   private
   
   def reset(*attrs)
-    @buffer   = String.new if attrs.empty? or attrs.include? :buffer
+    @buffer   = +'' if attrs.empty? or attrs.include? :buffer
     @tokens   = Array.new  if attrs.empty? or attrs.include? :tokens
     @finished = false      if attrs.empty? or attrs.include? :finished
   end
@@ -105,7 +105,6 @@ class ObjcParser
 
     a = @list.pop
     endings = [:close,:post_op,:at_string,:at_selector,:identifier]
-openings = [:open,:return,:control]
     if a.tt == :identifier &amp;&amp; !@list.empty? &amp;&amp; endings.include?(@list[-1].tt)
       insert_point = find_object_start
     else
@@ -146,7 +145,7 @@ return false
     fileNames = ["#{ENV['TM_BUNDLE_SUPPORT']}/CocoaMethods.txt.gz"]
     userMethods = "#{ENV['TM_PROJECT_DIRECTORY']}/.methods.TM_Completions.txt.gz"
 
-    fileNames += [userMethods] if File.exists? userMethods
+    fileNames += [userMethods] if File.exist? userMethods
     candidates = []
     fileNames.each do |fileName|
       zGrepped = %x{zgrep ^#{e_sh methodName }[[:space:]] #{e_sh fileName }}
@@ -219,7 +218,7 @@ end
 if __FILE__ == $PROGRAM_NAME
   require "stringio"
   line = ENV['TM_CURRENT_LINE']
-  caret_placement =ENV['TM_LINE_INDEX'].to_i - 1
+  caret_placement = line.byteslice(0, ENV['TM_LINE_INDEX'].to_i).length - 1 # TM_LINE_INDEX counts bytes
 
   up = 0
   pat = /"(?:\\.|[^"\\])*"|\[|\]/
@@ -293,10 +292,10 @@ if __FILE__ == $PROGRAM_NAME
   elsif !has_message &amp;&amp; (b &lt; caret_placement )
     print e_sn(line[0..b-1]) unless b == 0
     ins = (/\s/ =~ line[caret_placement].chr ? "$0]" : " $0]")
-    print "[" +e_sn(line[b..caret_placement]) + ins +e_sn(line[caret_placement+1..-1])
+    print "[" + e_sn(line[b..caret_placement]) + ins + e_sn(line[caret_placement+1..-1])
   elsif b &lt; caret_placement    
     print e_sn(line[0..b-1]) unless b == 0
-    print "[" +e_sn(line[b..caret_placement]) +"]$0"+e_sn(line[caret_placement+1..-1]) 
+    print "[" + e_sn(line[b..caret_placement]) +"]$0"+e_sn(line[caret_placement+1..-1]) 
   else
     print e_sn(line[0..caret_placement])+"]$0"+e_sn(line[caret_placement+1..-1])
   end

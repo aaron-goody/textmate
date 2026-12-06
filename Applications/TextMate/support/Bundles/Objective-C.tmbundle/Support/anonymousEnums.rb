@@ -13,9 +13,9 @@ end
 
 
 def presuff(items)min_len = items.min{ |i,j| i.length <=> j.length }.length
-  common_prefix = ""
+  common_prefix = +""
   (0...min_len).each do |i|
-  col = items.inject(""){ |sum,elem|  sum << elem[i] }.squeeze
+  col = items.inject(+""){ |sum,elem|  sum << elem[i] }.squeeze
   if col.length > 1
     break
   end
@@ -25,7 +25,7 @@ def presuff(items)min_len = items.min{ |i,j| i.length <=> j.length }.length
   min_len = items.min{ |i,j| i.length <=> j.length }.length
   common_suffix = ""
   (0...min_len).each do |i|
-  col = items.inject(""){ |sum,elem| sum << elem[-i-1] }.squeeze
+  col = items.inject(+""){ |sum,elem| sum << elem[-i-1] }.squeeze
   if col.length > 1
     break
   end

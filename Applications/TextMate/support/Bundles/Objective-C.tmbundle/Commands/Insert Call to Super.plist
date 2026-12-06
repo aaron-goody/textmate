@@ -5,7 +5,7 @@
 	<key>beforeRunningCommand</key>
 	<string>nop</string>
 	<key>command</key>
-	<string>#!/usr/bin/env ruby18
+	<string>#!/usr/bin/env tmruby
 
 # Inserts a [super method] call suitable for the current method.
 # 
@@ -41,7 +41,7 @@ last_proto_sel_with_types.gsub!(/\([^)]+\)\s*(([A-Za-z0-9_][A-Za-z0-9_]*))/) do 
   %Q{${#{tabstop += 1}:#$1}}
 end
 
-print '[' if invocation_line[ENV["TM_LINE_INDEX"].to_i - 1] != ?[
+print '[' if invocation_line.byteslice(ENV["TM_LINE_INDEX"].to_i - 1) != ?[ # TM_LINE_INDEX counts bytes
 print 'super '
 print last_proto_sel_with_types
 print "]"

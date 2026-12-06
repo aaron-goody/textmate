@@ -5,7 +5,7 @@
 	<key>beforeRunningCommand</key>
 	<string>nop</string>
 	<key>command</key>
-	<string>#!/usr/bin/env ruby18
+	<string>#!/usr/bin/env tmruby
 
 proto_re = /
             ^\s*                # Start of the line and optional space
@@ -45,12 +45,12 @@ end
 
 def transformer_for(type, name)
   case type
-  when 'NSRect':  "NSStringFromRect(#{name})"
-  when 'NSRange': "NSStringFromRange(#{name})"
-  when 'NSPoint': "NSStringFromPoint(#{name})"
-  when 'NSSize':  "NSStringFromSize(#{name})"
-  when 'SEL':     "NSStringFromSelector(#{name})"
-  when /string/:  "#{name}.c_str()"
+  when 'NSRect'  then "NSStringFromRect(#{name})"
+  when 'NSRange' then "NSStringFromRange(#{name})"
+  when 'NSPoint' then "NSStringFromPoint(#{name})"
+  when 'NSSize'  then "NSStringFromSize(#{name})"
+  when 'SEL'     then "NSStringFromSelector(#{name})"
+  when /string/  then "#{name}.c_str()"
   else name
   end
 end
