@@ -24,20 +24,12 @@ The warning scope triggers when the first line exceeds 50 characters; the error 
 
 h2. Development
 
-h3. Running Specs
+h3. Running Tests
 
-The specs must be run with Ruby 1.8.7 (p358). Use your Ruby version manager of choice to install this version. Then, with this version activated (and @Support/@ as current directory), run @gem install --file Gemfile@ to install the appropriate versions of RSpec and hpricot.
-
-When running the specs from the command line you need to set @TM_SUPPORT_PATH@ explicitly. The following should work:
+This copy of the bundle ships inside TextMate and runs on its bundled Ruby. The former RSpec suite was ported to minitest and lives in the TextMate repository, in @Applications/TextMate/tests/bundles/test_git.rb@ (fixtures in @Applications/TextMate/tests/bundles/fixtures/git@). From the root of the repository, run:
 
 <code>
-export TM_SUPPORT_PATH=~/Library/Application\ Support/TextMate/Managed/Bundles/Bundle\ Support.tmbundle/Support/shared
-</code>
-
-To run the specs then use:
-
-<code>
-spec spec/
+ruby -w bin/run_ruby_tests Applications/TextMate/tests/bundles/test_git.rb
 </code>
 
 h2. Who:
