@@ -7,30 +7,20 @@
 	<key>bundleUUID</key>
 	<string>E3BADC20-6B0E-11D9-9DC9-000D93589AF6</string>
 	<key>command</key>
-	<string>#!/usr/bin/env python
-import sys
-import re
-import os
-
-re_symbol = re.compile(r"^(\s*)(?:class|def)\s+([a-zA-Z_][a-zA-Z_0-9]*)\s*[\:\(]")
-tm_line_num = int(os.environ['TM_LINE_NUMBER'])
-line_num = 0
-
+	<string>#!/usr/bin/env tmruby
+# The dotted path (Class.method) of the class or function at the caret.
 symbols = []
-for line in sys.stdin:
-    line_num += 1
-    m = re_symbol.search(line)
-    if m:
-        ws, name = m.groups()
-        ws_len = len(ws.expandtabs())
-        while symbols and symbols[-1][0] &gt;= ws_len:
-            symbols.pop()
-        symbols.append((ws_len, name))
-    if line_num == tm_line_num:
-        break
-
-symbol = '.'.join([t[1] for t in symbols])
-print symbol</string>
+$stdin.each_line.with_index(1) do |line, lineno|
+  if line.scrub =~ /\A(\s*)(?:class|(?:async\s+)?def)\s+([a-zA-Z_][a-zA-Z_0-9]*)\s*[:(]/
+    # indent width, tabs expanded to 8 columns like str.expandtabs
+    width = $1.each_char.reduce(0) { |w, c| c == "\t" ? (w / 8 + 1) * 8 : w + 1 }
+    name  = $2
+    symbols.pop while symbols.any? &amp;&amp; symbols.last[0] &gt;= width
+    symbols &lt;&lt; [width, name]
+  end
+  break if lineno == ENV["TM_LINE_NUMBER"].to_i
+end
+puts symbols.map(&amp;:last).join(".")</string>
 	<key>input</key>
 	<string>document</string>
 	<key>keyEquivalent</key>
