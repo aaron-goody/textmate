@@ -6,11 +6,15 @@
 	<string>nop</string>
 	<key>command</key>
 	<string>#!/usr/bin/env bash
+[[ -f "${TM_SUPPORT_PATH}/lib/bash_init.sh" ]] &amp;&amp; . "${TM_SUPPORT_PATH}/lib/bash_init.sh"
 
-tmruby -r "$TM_SUPPORT_PATH/lib/shelltokenize.rb" &lt;&lt;END
-	hg = ENV['TM_HG'] || "hg"
-	puts %x{#{hg} remove #{TextMate.selected_paths_for_shell}}
-END</string>
+if [[ -n $TM_SELECTED_FILES ]]; then
+	eval "files=($TM_SELECTED_FILES)"
+else
+	files=("$TM_FILEPATH")
+fi
+"${TM_HG:-hg}" remove -- "${files[@]}" 2&gt;&amp;1
+</string>
 	<key>input</key>
 	<string>none</string>
 	<key>inputFormat</key>

@@ -6,12 +6,14 @@
 	<string>nop</string>
 	<key>command</key>
 	<string>#!/usr/bin/env bash
+[[ -f "${TM_SUPPORT_PATH}/lib/bash_init.sh" ]] &amp;&amp; . "${TM_SUPPORT_PATH}/lib/bash_init.sh"
 
-if [[ -z $TM_SELECTED_FILES ]]; then
-   "$TM_HG" revert "$TM_FILEPATH"
+if [[ -n $TM_SELECTED_FILES ]]; then
+	eval "files=($TM_SELECTED_FILES)"
 else
-   eval "$TM_HG" revert $TM_SELECTED_FILES
+	files=("$TM_FILEPATH")
 fi
+"${TM_HG:-hg}" revert -- "${files[@]}" 2&gt;&amp;1
 </string>
 	<key>input</key>
 	<string>none</string>

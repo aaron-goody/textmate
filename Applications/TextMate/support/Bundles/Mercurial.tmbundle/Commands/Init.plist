@@ -6,14 +6,15 @@
 	<string>nop</string>
 	<key>command</key>
 	<string>#!/usr/bin/env bash
+[[ -f "${TM_SUPPORT_PATH}/lib/bash_init.sh" ]] &amp;&amp; . "${TM_SUPPORT_PATH}/lib/bash_init.sh"
 
-cd "$TM_PROJECT_DIRECTORY"
+dir="${TM_PROJECT_DIRECTORY:-$TM_DIRECTORY}"
+if [[ -z $dir ]]; then
+	echo "Open a project or save the file first: the repository is created in its folder."
+	exit_show_tool_tip
+fi
 
-tmruby -r "$TM_SUPPORT_PATH/lib/shelltokenize.rb" &lt;&lt;END
-	hg = ENV['TM_HG'] || "hg"
-	output = puts %x{#{hg} init}
-	puts output
-END
+cd "$dir" &amp;&amp; "${TM_HG:-hg}" init 2&gt;&amp;1 &amp;&amp; echo "Created a Mercurial repository in “${dir}”."
 </string>
 	<key>input</key>
 	<string>none</string>

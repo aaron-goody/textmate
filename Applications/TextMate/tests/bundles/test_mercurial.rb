@@ -439,6 +439,41 @@ class TestMercurial < Minitest::Test
     assert_equal "revert|-r|1|--|#{@work}/file.txt|#{@work}/a b.txt|HGPLAIN=1", hg_calls.last
   end
 
+  def test_simple_commands
+    fake('hg', "#!/bin/sh\n{ pwd; for arg in \"$@\"; do printf '%s\\n' \"$arg\"; done; } > \"#{@dir}/hg.args\"\n")
+    selected = { 'TM_SELECTED_FILES' => "'#{@work}/a \"$(touch PWNED)\" b.txt' '#{@work}/file.txt'" }
+    { 'Add' => 'add', 'Remove' => 'remove', 'Revert' => 'revert' }.each do |name, cmd|
+      _, err, status = run_command(name, extra: selected)
+      assert status.success?, "#{name}: #{err}"
+      assert_equal [ cmd, '--', "#{@work}/a \"$(touch PWNED)\" b.txt", "#{@work}/file.txt" ], File.read(File.join(@dir, 'hg.args')).split("\n").drop(1), name
+      _, err, status = run_command(name)
+      assert status.success?, "#{name}: #{err}"
+      assert_equal [ cmd, '--', "#{@work}/file.txt" ], File.read(File.join(@dir, 'hg.args')).split("\n").drop(1), name
+    end
+    refute File.exist?(File.join(@work, 'PWNED'))
+
+    project = File.join(@dir, 'project')
+    FileUtils.mkdir_p(project)
+    _, err, status = run_command('AddRemove', extra: { 'TM_PROJECT_DIRECTORY' => project })
+    assert status.success?, err
+    assert_equal [ project, 'addremove' ], File.read(File.join(@dir, 'hg.args')).split("\n")
+  end
+
+  def test_init
+    fake('hg', "#!/bin/sh\n{ pwd; echo \"$*\"; } > \"#{@dir}/hg.args\"\n")
+    # Without a project: in the file’s folder (it used to `cd ""`, i.e. to $HOME).
+    out, err, status = run_command('Init', extra: { 'TM_PROJECT_DIRECTORY' => nil })
+    assert status.success?, err
+    assert_equal "#{@work}\ninit\n", File.read(File.join(@dir, 'hg.args'))
+    assert_equal "Created a Mercurial repository in “#{@work}”.\n", out
+
+    FileUtils.rm_f(File.join(@dir, 'hg.args'))
+    out, _, status = run_command('Init', extra: { 'TM_PROJECT_DIRECTORY' => nil, 'TM_DIRECTORY' => nil })
+    assert_equal 206, status.exitstatus
+    assert_includes out, 'Open a project or save the file first'
+    refute File.exist?(File.join(@dir, 'hg.args'))
+  end
+
   def test_pull_and_push
     fake('hg', "#!/bin/sh\necho \"$*|HGPLAIN=$HGPLAIN\" >> \"#{@dir}/hg.log\"\necho \"${1}ing from /remote\"\necho 'no changes found'\n")
     { 'Pull from default repo' => 'pull', 'Push to default repo' => 'push' }.each do |name, cmd|
