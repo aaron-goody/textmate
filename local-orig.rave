@@ -4,12 +4,6 @@ set CS_IDENTITY "${APPLE_DEVELOPER_ID}"
 add IB_FLAGS    "--minimum-deployment-target=${APP_MIN_OS}"
 add FLAGS       "-I${HOME}/.nix-profile/include"
 
-extend pretty_plist {
-	config release {
-		define install "/bin/cp -Xp '${executable}' '${HOME}/bin/pp'"
-	}
-}
-
 config debug {
 	capture BUILD_ARCH "uname -m"
 	add LN_FLAGS "-L${HOME}/.nix-profile/sdk/${BUILD_ARCH}/lib"
