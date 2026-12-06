@@ -1,0 +1,74 @@
+#!/bin/bash
+# Report Mach-O files that would need Rosetta (no arm64 slice) or that carry
+# Intel/PowerPC code we no longer want to ship.
+#
+# Usage: check_arch [-s|--strict] [-q|--quiet] path…
+#
+#   Error   — file has no arm64 slice (cannot run without Rosetta).
+#   Warning — file has arm64 plus other slices (x86_64, i386, ppc, …).
+#             With --strict these are errors too.
+#
+# Exit status is 1 if any errors were found, otherwise 0.
+
+strict=0
+quiet=0
+while [ $# -gt 0 ]; do
+	case "$1" in
+		-s|--strict) strict=1; shift ;;
+		-q|--quiet)  quiet=1;  shift ;;
+		-h|--help)   sed -n '2,11s/^# \{0,1\}//p' "$0"; exit 0 ;;
+		--)          shift; break ;;
+		-*)          echo >&2 "check_arch: unknown option: $1"; exit 2 ;;
+		*)           break ;;
+	esac
+done
+
+if [ $# -eq 0 ]; then
+	echo >&2 "usage: check_arch [-s|--strict] [-q|--quiet] path…"
+	exit 2
+fi
+
+errors=0
+warnings=0
+checked=0
+
+report () { # level, file, archs, reason
+	printf '%s: %s [%s] %s\n' "$1" "$2" "$3" "$4"
+}
+
+# Skip symlinks so frameworks’ Versions/Current aliases are not reported twice.
+while IFS= read -r -d '' file; do
+	# lipo fails on non-Mach-O files, but also on Mach-O files containing slices
+	# it no longer understands (e.g. PowerPC), so fall back to file(1) for those.
+	if ! archs=$(/usr/bin/lipo -archs "$file" 2>/dev/null); then
+		description=$(/usr/bin/file -b "$file")
+		case "$description" in
+			*Mach-O*) archs=$(/usr/bin/file "$file" | sed -nE 's/.*\(for architecture (.*)\):.*/\1/p' | sed -E 's/^cputype \(18\).*/ppc/; s/^cputype \(16777234\).*/ppc64/' | tr '\n' ' ' | sed 's/ $//')
+			          [ -n "$archs" ] || archs=$(printf '%s' "$description" | grep -oE 'x86_64|i386|ppc[0-9_]*|arm64e?' | sort -u | tr '\n' ' ' | sed 's/ $//') ;;
+			*)        continue ;;
+		esac
+	fi
+	checked=$((checked + 1))
+
+	case " $archs " in
+		*" arm64 "*|*" arm64e "*)
+			other=$(printf '%s\n' $archs | grep -vxE 'arm64e?' | tr '\n' ' ' | sed 's/ $//')
+			if [ -n "$other" ]; then
+				if [ $strict -eq 1 ]; then
+					errors=$((errors + 1))
+					report error "$file" "$archs" "contains non-arm64 code ($other)"
+				else
+					warnings=$((warnings + 1))
+					[ $quiet -eq 1 ] || report warning "$file" "$archs" "contains non-arm64 code ($other)"
+				fi
+			fi
+			;;
+		*)
+			errors=$((errors + 1))
+			report error "$file" "$archs" "no arm64 slice (requires Rosetta)"
+			;;
+	esac
+done < <(find "$@" -type f -print0)
+
+[ $quiet -eq 1 ] || printf '%d Mach-O files checked, %d errors, %d warnings\n' "$checked" "$errors" "$warnings" >&2
+[ $errors -eq 0 ]
