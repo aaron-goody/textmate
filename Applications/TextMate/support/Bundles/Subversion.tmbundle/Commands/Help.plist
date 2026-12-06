@@ -101,7 +101,7 @@ These commands operate on the active file.
 
 *	__Resolve Conflicts With FileMerge&amp;hellip;__
 
-	Opens the active file in FileMerge. This command sets up FileMerge to facilitate conflict resolution.
+	Opens the active file in FileMerge (through `opendiff`, which comes with Xcode) to resolve its text conflict: the incoming changes are on the left, yours on the right, and the merge result is saved into the file. Use __Resolved__ afterwards.
 
 *	__Resolved__
 

@@ -33,6 +33,10 @@ module Subversion
         when 'commit'
           @commit = Entry::Commit.new
           @commit.revision = attributes['revision']
+        when 'conflict'
+          @conflict = Entry::Conflict.new
+          @conflict.type = attributes['type']
+          @conflict.operation = attributes['operation']
         end
       end
 
@@ -60,6 +64,11 @@ module Subversion
           @commit.date = Time.xmlschema(@text)
         when 'commit'
           @entry.commit = @commit
+        when 'prev-base-file', 'prev-wc-file', 'cur-base-file'
+          @conflict.send("#{name.tr('-', '_')}=", @text) if @conflict
+        when 'conflict'
+          (@entry.conflicts ||= []) << @conflict
+          @conflict = nil
         when 'entry'
           @entries << @entry
         end
@@ -76,11 +85,22 @@ module Subversion
 
 
     class Entry
-      attr_accessor :path, :kind, :revision, :url, :repository, :wc_info, :commit
+      attr_accessor :path, :kind, :revision, :url, :repository, :wc_info, :commit, :conflicts
+
+      # The text conflict, if any (there are also tree and property conflicts).
+      def text_conflict
+        (conflicts || []).find { |conflict| conflict.type == 'text' }
+      end
 
       class WorkingCopyInfo
         attr_accessor :schedule, :copy_from_url, :copy_from_rev, :text_updated, :prop_updated, :checksum
-        # TODO support conflict info
+      end
+
+      # The files svn leaves next to a file with a text conflict: the base
+      # before (prev_base_file) and after (cur_base_file) the incoming change,
+      # and the local version (prev_wc_file).
+      class Conflict
+        attr_accessor :type, :operation, :prev_base_file, :prev_wc_file, :cur_base_file
       end
 
       class Repository

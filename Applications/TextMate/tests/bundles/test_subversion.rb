@@ -376,6 +376,75 @@ class TestSubversion < Minitest::Test
     assert_equal [ 'info', "#{@work}/a b.txt", "#{@work}/file.txt" ], tmsvn_args
   end
 
+  CONFLICT_INFO_XML = <<~XML
+    <?xml version="1.0" encoding="UTF-8"?>
+    <info>
+    <entry
+       revision="3"
+       kind="file"
+       path="file.txt">
+    <url>file:///repo/file.txt</url>
+    <commit
+       revision="3">
+    <author>alice</author>
+    <date>2012-01-03T11:00:00.000000Z</date>
+    </commit>
+    <conflict
+       operation="update"
+       type="text">
+    <version
+       side="source-left"
+       kind="file"
+       revision="2"/>
+    <prev-base-file>WC/file.txt.r2</prev-base-file>
+    <prev-wc-file>WC/file.txt.mine</prev-wc-file>
+    <cur-base-file>WC/file.txt.r3</cur-base-file>
+    </conflict>
+    </entry>
+    </info>
+  XML
+
+  # Dialog2 stand-in that logs its arguments and answers alerts with the first button.
+  def fake_dialog
+    fake('dialog', "#!/bin/sh\nprintf '%s ' \"$@\" >> \"#{@dir}/dialog.log\"; echo >> \"#{@dir}/dialog.log\"\n" \
+                   "case \"$1\" in alert) echo '<plist version=\"1.0\"><dict><key>buttonClicked</key><integer>0</integer></dict></plist>';; esac\n")
+  end
+
+  def test_info_conflict
+    entry = Subversion::Info::XmlParser.new(CONFLICT_INFO_XML).info.entries.first
+    conflict = entry.text_conflict
+    assert_equal [ 'update', 'WC/file.txt.r2', 'WC/file.txt.mine', 'WC/file.txt.r3' ],
+                 [ conflict.operation, conflict.prev_base_file, conflict.prev_wc_file, conflict.cur_base_file ]
+    assert_nil Subversion::Info::XmlParser.new(INFO_XML).info.entries.first.text_conflict
+  end
+
+  def test_resolve_with_filemerge
+    File.write(File.join(@dir, 'info.out'), CONFLICT_INFO_XML.gsub('WC', @work))
+    fake('opendiff', "#!/bin/sh\nfor arg in \"$@\"; do printf '%s\\n' \"$arg\"; done > \"#{@dir}/opendiff.args\"\n")
+    fake_dialog
+    _, err, status = run_command('Resolve Conflicts With FileMerge…', fake_tmsvn: false)
+    assert status.success?, err
+    assert_empty err
+    file = File.join(@work, 'file.txt')
+    assert_equal [ "#{file}.r3", "#{file}.mine", '-ancestor', "#{file}.r2", '-merge', file ], File.read(File.join(@dir, 'opendiff.args')).split("\n")
+    assert_equal [ 'info', '--xml', 'file.txt' ], svn_args
+    refute File.exist?(File.join(@dir, 'dialog.log'))
+  end
+
+  def test_resolve_with_filemerge_reports_errors
+    fake_dialog
+    _, err, status = run_command('Resolve Conflicts With FileMerge…', fake_tmsvn: false) # INFO_XML: no conflict
+    assert status.success?, err
+    assert_match(/alert .*No Text Conflict/, File.read(File.join(@dir, 'dialog.log')))
+
+    File.write(File.join(@dir, 'info.out'), CONFLICT_INFO_XML.gsub('WC', @work))
+    FileUtils.rm_f(File.join(@dir, 'dialog.log'))
+    fake('opendiff', "#!/bin/sh\necho \"xcode-select: error: tool 'opendiff' requires Xcode\" >&2\nexit 1\n")
+    _, err, status = run_command('Resolve Conflicts With FileMerge…', fake_tmsvn: false)
+    assert status.success?, err
+    assert_match(/alert .*FileMerge Failed.*requires Xcode/, File.read(File.join(@dir, 'dialog.log')))
+  end
+
   def test_menu_lists_existing_commands
     info = OSX::PropertyList.load(File.binread(File.join(BUNDLE, 'info.plist')))
     uuids = Dir.glob(File.join(BUNDLE, '{Commands,Snippets,Macros}', '*')).map { |path| OSX::PropertyList.load(File.binread(path))['uuid'] }
