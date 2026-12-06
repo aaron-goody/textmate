@@ -5,7 +5,7 @@
 	<key>beforeRunningCommand</key>
 	<string>nop</string>
 	<key>command</key>
-	<string>#!/usr/bin/env ruby18 -wKU
+	<string>#!/usr/bin/env tmruby -w
 
 require ENV['TM_SUPPORT_PATH'] + '/lib/ui'
 require ENV['TM_SUPPORT_PATH'] + '/lib/exit_codes'
@@ -15,7 +15,7 @@ word = '' if word =~ /[\[\]]/
 links = []
 link_regex = /^ {0,3}\[(.+)\]:/
 
-STDIN.read.each { |ln| links &lt;&lt; $1 if ln =~ link_regex }
+STDIN.read.each_line { |ln| links &lt;&lt; $1 if ln =~ link_regex }
 
 TextMate.exit_show_tool_tip( "No links found." ) if links.empty?
 

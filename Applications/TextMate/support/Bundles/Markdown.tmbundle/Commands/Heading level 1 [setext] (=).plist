@@ -9,9 +9,8 @@
 	<key>capturePattern</key>
 	<string>^([^:]*):([^:]*):(.*)$</string>
 	<key>command</key>
-	<string>#!/usr/bin/env ruby18 -wKU
+	<string>#!/usr/bin/env tmruby -w
 
-require 'jcode'
 require ENV['TM_SUPPORT_PATH'] + '/lib/textmate'
 
 begin
@@ -21,12 +20,12 @@ begin
   line  = ENV['TM_LINE_NUMBER'].to_i - 2
 
   # If line does not start with word character we insert literal tab
-  if lines[line] !~ /^\w/
+  if lines[line] !~ /^[[:word:]]/
     TextMate.exit_insert_snippet("=\t")
   end
 
-  # Get length of previous line, using jlength for unicode
-  length = lines[line].rstrip.jlength
+  # Get length of previous line in characters
+  length = lines[line].rstrip.length
 
   # Print same number of =
   length.times { print "=" }

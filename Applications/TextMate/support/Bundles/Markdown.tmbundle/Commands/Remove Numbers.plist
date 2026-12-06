@@ -5,7 +5,7 @@
 	<key>beforeRunningCommand</key>
 	<string>nop</string>
 	<key>command</key>
-	<string>#!/usr/bin/env ruby -w
+	<string>#!/usr/bin/env tmruby -w
 class Order
   HX = 6
 
@@ -17,12 +17,11 @@ end
 
 
 data = $stdin.read
-order = Order.new
 
 data2 = data.gsub(/^(\#{1,#{Order::HX}})([^#\n]+)/) do |x|
   hx, title = $1, $2.lstrip
 
-  title.sub! /^[\d.]+\s+/, ''
+  title.sub!(/^[\d.]+\s+/, '')
   "#{hx} #{title}"
 end
 

@@ -1,0 +1,172 @@
+require_relative 'helper'
+require 'tempfile'
+require 'tmpdir'
+
+# Markdown bundle: list editing (Support/lib/markdown.rb), emphasis and
+# heading commands, and the preview, run the way TextMate runs commands.
+class TestMarkdown < Minitest::Test
+  BUNDLE = File.join(BundlesTest::DIR, 'Markdown.tmbundle')
+  THEMES = File.join(BundlesTest::DIR, 'Themes.tmbundle', 'Support', 'web-themes')
+
+  # Returns [stdout, stderr, status].
+  def run_item (name, stdin, env = {})
+    code = OSX::PropertyList.load(File.binread(File.join(BUNDLE, 'Commands', name)))['command']
+    env = {
+      'TM_SUPPORT_PATH'   => BundleSupportTest::SUPPORT,
+      'TM_BUNDLE_SUPPORT' => File.join(BUNDLE, 'Support'),
+      'TM_BUNDLED_RUBY'   => RbConfig.ruby,
+      'PATH'              => "#{BundleSupportTest::SUPPORT}/bin:#{ENV['PATH']}",
+      'LANG'              => 'en_US.UTF-8',
+      'TM_TAB_SIZE'       => '4',
+    }.merge(env)
+    Tempfile.create('tm_command') do |f|
+      f.write(code)
+      f.close
+      File.chmod(0700, f.path)
+      Open3.capture3(env, [ f.path, f.path ], stdin_data: stdin)
+    end
+  end
+
+  def run_command (name, stdin, env = {})
+    out, err, status = run_item(name, stdin, env)
+    assert status.success?, "#{name} failed (#{status.exitstatus}): #{err}"
+    assert_empty err, name
+    out
+  end
+
+  def caret (line, index, start_line = 1)
+    { 'TM_LINE_NUMBER' => line.to_s, 'TM_LINE_INDEX' => index.to_s, 'TM_INPUT_START_LINE' => start_line.to_s }
+  end
+
+  LIST = "* one\n* two\n    * sub a\n    * sub b\n* three\n"
+
+  # =========
+  # = Lists =
+  # =========
+
+  def test_new_item
+    assert_equal "* one\n* $0\n* two\n    * sub a\n    * sub b\n* three\n", run_command('Add Numbered List Item.plist', LIST, caret(1, 5))
+    assert_equal "* on\n* $0e\n* two\n    * sub a\n    * sub b\n* three\n", run_command('Add Numbered List Item.plist', LIST, caret(1, 4))
+    assert_equal "* one\n* two\n    * sub a\n    * $0\n    * sub b\n* three\n", run_command('Add Numbered List Item.plist', LIST, caret(3, 11))
+    # numbered, with snippet escaping of the rest of the list
+    assert_equal "1. one \\$x\n2. two\n3. $0\n", run_command('Add Numbered List Item.plist', "1. one $x\n2. two\n", caret(2, 7))
+    # input that starts further down in the document
+    assert_equal "- a\n- $0\n- b\n", run_command('Add Numbered List Item.plist', "- a\n- b\n", caret(10, 3, 10))
+  end
+
+  def test_new_subitem
+    assert_equal "* one\n    * $0\n* two\n    * sub a\n    * sub b\n* three\n", run_command('Add New Sublist.tmCommand', LIST, caret(1, 5))
+    assert_equal "1. one\n\t1. $0\n", run_command('Add New Sublist.tmCommand', "1. one\n", caret(1, 6).merge('TM_SOFT_TABS' => 'NO'))
+  end
+
+  def test_change_style
+    assert_equal "1. one\n2. two\n    * sub a\n    * sub b\n3. three\n", run_command('Change Style.tmCommand', LIST, caret(1, 0))
+    assert_equal "* one\n* two\n    1. sub a\n    2. sub b\n* three\n", run_command('Change Style.tmCommand', LIST, caret(4, 0))
+    assert_equal "* a\n* b\n", run_command('Change Style.tmCommand', "1. a\n2. b\n", caret(1, 0))
+  end
+
+  def test_reformat
+    assert_equal "1. one\n2. two\n3. three\n", run_command('Reformat.tmCommand', "3. one\n1. two\n7. three\n")
+    assert_equal "1. one\n   continued\n2. two\n    1. x\n    2. y\n", run_command('Reformat.tmCommand', "1. one\n   continued\n5. two\n    4. x\n    9. y\n")
+  end
+
+  def test_select_item
+    assert_equal "* one\n*${1: two}\n* three\n", run_command('Select Current Item.tmCommand', "* one\n* two\n* three\n", caret(2, 0))
+    assert_equal "*${1: o\\$ne}\n", run_command('Select Current Item.tmCommand', "* o$ne\n", caret(1, 0))
+  end
+
+  # ============
+  # = Emphasis =
+  # ============
+
+  def test_bold
+    assert_equal '**$1**', run_command('Bold.tmCommand', '')
+    assert_equal '**wo\\$rd**', run_command('Bold.tmCommand', 'wo$rd')
+    assert_equal '${1:**sel**}', run_command('Bold.tmCommand', 'sel', 'TM_SELECTED_TEXT' => 'sel')
+    assert_equal '${1:bo\\}ld}', run_command('Bold.tmCommand', '**bo}ld**', 'TM_SELECTED_TEXT' => '**bo}ld**')
+  end
+
+  def test_italic
+    assert_equal '*$1*', run_command('Italic.tmCommand', '')
+    assert_equal '*word*', run_command('Italic.tmCommand', 'word')
+    assert_equal '${1:x}', run_command('Italic.tmCommand', '*x*', 'TM_SELECTED_TEXT' => '*x*')
+    assert_equal '${1:***x***}', run_command('Italic.tmCommand', '**x**', 'TM_SELECTED_TEXT' => '**x**')
+    assert_equal '${1:**x**}', run_command('Italic.tmCommand', '***x***', 'TM_SELECTED_TEXT' => '***x***')
+  end
+
+  def test_raw
+    assert_equal '\\`$1\\`', run_command('Raw.tmCommand', '')
+    assert_equal '\\`x\\`', run_command('Raw.tmCommand', 'x')
+    assert_equal '${1:x}', run_command('Raw.tmCommand', '`x`', 'TM_SELECTED_TEXT' => '`x`')
+    assert_equal '${1:\\`a\\$b\\`}', run_command('Raw.tmCommand', 'a$b', 'TM_SELECTED_TEXT' => 'a$b')
+  end
+
+  # ============
+  # = Headings =
+  # ============
+
+  def test_setext_headings
+    assert_equal '=' * 11, run_command('Heading level 1 [setext] (=).plist', "Héllo wörld \n\n", 'TM_LINE_NUMBER' => '2')
+    assert_equal '-' * 2, run_command('Heading level 2 [setext] (-).plist', "a\n日本\n\n", 'TM_LINE_NUMBER' => '3')
+
+    out, _, status = run_item('Heading level 2 [setext] (-).plist', "- item\n\n", 'TM_LINE_NUMBER' => '2')
+    assert_equal 204, status.exitstatus # insert as snippet
+    assert_equal "-\t", out
+  end
+
+  def test_add_and_remove_numbers
+    doc = "# A\n## B\n## 1.2. C\n### D\n# E\ntext # not a heading\n"
+    numbered = "# 1. A\n## 1.1. B\n## 1.2. C\n### 1.2.1. D\n# 2. E\ntext # not a heading\n"
+    assert_equal numbered, run_command('Add Numbers.plist', doc)
+    assert_equal "# A\n## B\n## C\n### D\n# E\ntext # not a heading\n", run_command('Remove Numbers.plist', numbered)
+  end
+
+  # ===================
+  # = Reference links =
+  # ===================
+
+  def test_auto_complete_reference_links
+    _, err, status = run_item('Auto Complete Reference Links.tmCommand', "no links here\n", 'TM_CURRENT_WORD' => 'x')
+    assert_equal 206, status.exitstatus
+    assert_equal 'No links found.', err
+
+    Dir.mktmpdir do |dir|
+      log = File.join(dir, 'dialog')
+      dialog = File.join(dir, 'fake_dialog')
+      File.write(dialog, "#!/bin/sh\necho \"$@\" >> '#{log}'\ncat >> '#{log}'\n")
+      File.chmod(0755, dialog)
+      run_command('Auto Complete Reference Links.tmCommand', "text [x][]\n\n[first]: http://a\n   [Sécond one]: http://b\n    [code]: no\n", 'TM_CURRENT_WORD' => 'fi', 'DIALOG' => dialog)
+      # The popup runs in a forked process after the command returns
+      50.times { break if File.exist?(log) && File.read(log).include?('</plist>'); sleep 0.1 }
+      sent = File.read(log)
+      assert_includes sent, 'popup --returnChoice --alreadyTyped fi'
+      assert_includes sent, '<string>first</string>'
+      assert_includes sent, '<string>Sécond one</string>'
+      refute_includes sent, '<string>code</string>'
+    end
+  end
+
+  # ===========
+  # = Preview =
+  # ===========
+
+  def test_preview
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, 'my notes.md')
+      doc = "# Title\n\nSome *text* ü\n\n" + (1..10).map { |i| "Paragraph #{i}\n\n" }.join + "- a\n- b\n"
+      File.write(path, doc)
+      env = { 'TM_FILEPATH' => path, 'TM_FILENAME' => 'my notes.md', 'TM_LINE_NUMBER' => '20', 'TM_THEME_PATH' => THEMES }
+      out = run_command('Markdown preview.plist', doc, env)
+      assert_includes out, '<title>Markdown Preview</title>'
+      assert_includes out, "<base href='file://#{dir}/my%20notes.md'>"
+      assert_includes out, '<h1>Title</h1>'
+      assert_includes out, '<p>Some <em>text</em> ü</p>'
+      assert_includes out, '<p id="scroll_to_here" >Paragraph 5</p>'
+      assert_includes out, '<script>window.location.hash = "scroll_to_here";</script>'
+
+      out = run_command('Markdown preview.plist', doc, env.merge('TM_REFRESH' => '1', 'TM_MARKDOWN' => 'tr a-z A-Z'))
+      assert_includes out, 'PARAGRAPH 6'
+      refute_includes out, 'window.location.hash'
+    end
+  end
+end

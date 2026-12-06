@@ -197,7 +197,6 @@ module Markdown
 
 
 		def get_entry(line, &block)
-			curline = 0
 			@entries.each_index() do |i|
 				@entries[i].each_index do |li|
 					l = @entries[i][li]
@@ -260,7 +259,6 @@ module Markdown
 		# else through block.  If aslist is true, then the break
 		# item is inserted as a new list
 		def break(line, pos, insert = "$0", aslist = false, &block)
-			curline = 0
 			@entries.each_index() do |i|
 				@entries[i].each_index do |li|
 					l = @entries[i][li]
@@ -311,15 +309,15 @@ module Markdown
 		def List.parse(str, line = 0)
 			list = List.new()
 			list.indent = str[/^(\s*)/, 1].to_s()
-			list.numbered = /^\s*([0-9])/.match(str.to_a[0])
-			list.unordered_list_mark = '-' if /^\s*-/.match(str.to_a[0])
+			list.numbered = /^\s*([0-9])/.match(str.lines[0])
+			list.unordered_list_mark = '-' if /^\s*-/.match(str.lines[0])
 			list.line = line
 			itemregex = /^(#{Regexp.escape(list.indent)}#{if list.numbered then "[0-9]+\\." else "\\#{list.unordered_list_mark}" end})(\s.*)/
 
 			entry = []
 			linenumber = -1
 			begin
-				lines = str.to_a()
+				lines = str.to_s.lines()
 				lines.each_index() do |i|
 					line = lines[i]
 					linenumber += 1
@@ -356,7 +354,7 @@ module Markdown
 
 
 		def to_s()
-			str = ""
+			str = +""
 			@entries.each_index() do |i|
 				str << @indent
 				if @numbered
