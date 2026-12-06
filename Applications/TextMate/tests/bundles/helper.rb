@@ -14,7 +14,7 @@ module BundlesTest
   # Bundles vendored from upstream that have not been ported to Ruby 4 yet:
   # their checks are skipped. Remove a bundle once it passes.
   PENDING = [
-    'Bundle Development', 'C', 'CSS', 'Git', 'HTML',
+    'C', 'CSS', 'Git', 'HTML',
     'JSON', 'JavaScript', 'Mail', 'Make', 'Markdown',
     'Mercurial', 'Objective-C', 'PHP', 'Python', 'Ruby', 'SQL',
     'Shell Script', 'Subversion', 'TextMate', 'XML',

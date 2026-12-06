@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
 	<key>command</key>
-	<string>#!/usr/bin/env ruby18 -wKU
+	<string>#!/usr/bin/env tmruby -w
 
 keys = ENV.keys.select { |e| e =~ /^TM_/ }
 print "ENV['${1|#{keys.join(',')}|}']"

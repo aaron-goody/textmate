@@ -1,4 +1,4 @@
-#!/usr/bin/env ruby18 -wKU
+#!/usr/bin/env tmruby -w
 
 $: << '/Applications/TextMate.app/Contents/SharedSupport/Support/lib/'
 $: << '/Library/Application Support/TextMate/Support/lib/'
@@ -16,10 +16,10 @@ end
 def get_item_uid(item, extension)
   separator_file = BundleDir + item + '/separator.' + extension
   uid = false
-  if File.exists?(separator_file)
+  if File.exist?(separator_file)
     uid = OSX::PropertyList::load(File.read(separator_file))['uuid']
   else
-    uid = (0..5).map{(0..5).map{rand(15).to_s(16) }.to_s.upcase}.join('-')
+    uid = (0..5).map{(0..5).map{rand(15).to_s(16) }.join.upcase}.join('-')
     File.open(BundleDir + item + '/separator.' + extension, 'w') do |separator|
       separator << <<-HTML
       <?xml version="1.0" encoding="UTF-8"?>
@@ -41,7 +41,7 @@ end
 order = []
 # 'Templates' => 'tmTemplate', 
 {'Preferences' => 'tmPreferences', 'Syntaxes' => 'tmLanguage', 'Snippets' => 'tmSnippet', 'Commands' => 'tmCommand', 'DragCommands' => 'tmDragCommand', 'Macros' => 'tmMacro'}.each do |(item, extension)|
-  next unless File.exists?(BundleDir + item)
+  next unless File.exist?(BundleDir + item)
   puts item
   uuid = get_item_uid(item, extension)
   order.delete(uuid)

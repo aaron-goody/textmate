@@ -5,7 +5,7 @@
 	<key>beforeRunningCommand</key>
 	<string>nop</string>
 	<key>command</key>
-	<string>#!/usr/bin/env ruby18
+	<string>#!/usr/bin/env tmruby
 #
 #  list_to_regexp.rb
 #  Created by Allan Odgaard on 2005-11-28.
@@ -31,7 +31,7 @@ def process_list (list)
 
   unless buckets.empty? then
     ptrns = buckets.collect do |key, value|
-      [key].pack('C') + process_list(value).to_s
+      key + process_list(value).to_s
     end
 
     if optional == true then
@@ -39,13 +39,13 @@ def process_list (list)
     elsif ptrns.length &gt; 1 then
       "(" + ptrns.join("|") + ")"
     else
-      ptrns
+      ptrns.join
     end
   end
 
 end
 
-print process_list(STDIN.collect { |line| line.chomp.unpack('C*') })
+print process_list(STDIN.collect { |line| line.chomp.chars })
 </string>
 	<key>input</key>
 	<string>selection</string>

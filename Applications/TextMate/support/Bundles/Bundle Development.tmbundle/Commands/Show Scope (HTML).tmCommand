@@ -7,7 +7,7 @@
 	<key>bundleUUID</key>
 	<string>679EFB46-5368-47E5-85BA-DEF72709A471</string>
 	<key>command</key>
-	<string>#!/usr/bin/env ruby18
+	<string>#!/usr/bin/env tmruby
 
 require ENV['TM_TEXTMATE_BUNDLE_SUPPORT'] + '/lib/doctohtml'
 require ENV['TM_SUPPORT_PATH'] + '/lib/ui'
@@ -105,7 +105,7 @@ end
 font_name = "'" + font_name + "'" if font_name.include?(' ') &amp;&amp;
 	!font_name.include?('"')
 
-contents = ''
+contents = +''
 
 list.reverse.each do |scope|
   best_match = {:settings =&gt; nil, :score =&gt; 0}

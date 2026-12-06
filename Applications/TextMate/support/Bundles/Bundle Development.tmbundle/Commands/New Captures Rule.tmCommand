@@ -5,7 +5,7 @@
 	<key>beforeRunningCommand</key>
 	<string>nop</string>
 	<key>command</key>
-	<string>#!/usr/bin/env ruby18
+	<string>#!/usr/bin/env tmruby
 
 scope   = STDIN.read
 
@@ -38,7 +38,7 @@ scope.sub(/(
 
 # Add each existing rule to the rules array and clean it up in the process.
 scope.gsub(/(\d+\s*=\s*\{\s*name\s*=.*?\};)/) { |match|
-  rules &lt;&lt; match.gsub(/(\d+)\s*=\s*\{\s*name\s*=\s*'((?:'(?=')|.)*?)'\s*\};/, "\1 = { name = '\2' };")
+  rules &lt;&lt; match.gsub(/(\d+)\s*=\s*\{\s*name\s*=\s*'((?:'(?=')|.)*?)'\s*\};/, %q{\1 = { name = '\2' };})
 }
 
 # Insert new rule, either in the middle or after other rules depending

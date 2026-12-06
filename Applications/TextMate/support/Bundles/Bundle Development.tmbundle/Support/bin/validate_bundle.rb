@@ -1,4 +1,4 @@
-#!/usr/bin/env ruby18 -w
+#!/usr/bin/env tmruby -w
 
 require "yaml"
 require "find"
