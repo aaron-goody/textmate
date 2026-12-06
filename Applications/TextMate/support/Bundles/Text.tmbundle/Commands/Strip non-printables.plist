@@ -5,7 +5,7 @@
 	<key>beforeRunningCommand</key>
 	<string>nop</string>
 	<key>command</key>
-	<string>perl -pe 's/[^\t\n\x20-\xFF]|\x7F|\xC2[\x80-\x9F]//g'</string>
+	<string>"$TM_SUPPORT_PATH/bin/tmruby" -e 'print $stdin.binmode.read.gsub(/[^\t\n\x20-\xFF]|\x7F|\xC2[\x80-\x9F]/n, "")'</string>
 	<key>fallbackInput</key>
 	<string>document</string>
 	<key>input</key>

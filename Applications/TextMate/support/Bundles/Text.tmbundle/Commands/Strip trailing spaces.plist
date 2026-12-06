@@ -5,7 +5,7 @@
 	<key>beforeRunningCommand</key>
 	<string>nop</string>
 	<key>command</key>
-	<string>perl -pe 's/[\t ]+$//g'</string>
+	<string>LC_ALL=C sed -e 's/[[:blank:]]*$//'</string>
 	<key>fallbackInput</key>
 	<string>document</string>
 	<key>input</key>

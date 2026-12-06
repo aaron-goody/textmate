@@ -205,6 +205,15 @@ class TestTextBundle < Minitest::Test
     assert_command "c\nB\na\n", 'Sort Document / Selection Descending', "a\nc\nB\n"
     assert_command "a\nb\n", 'Remove Duplicates in Document / Selection', "a\nb\na\n"
     assert_command "a\nb\n", 'Remove Trailing Spaces in Document / Selection', "a \t\nb\n"
+    assert_command "a b\n\tc\nü\xFF\nlast", 'Remove Trailing Spaces in Document / Selection', "a b  \n\tc\t\nü\xFF \nlast \t"
+  end
+
+  # Control characters (C0 except tab and newline, DEL, and UTF-8 encoded C1) go; other bytes stay.
+  def test_remove_unprintable_characters
+    out, err, status = run_command('Remove Unprintable Characters in Document / Selection', stdin: "a\0b\r\n\tc\e[1m\x7F ü\u0085€\xFF\n".b)
+    assert status.success?, err
+    assert_empty err
+    assert_equal "ab\n\tc[1m ü€\xFF\n".b, out.b
   end
 
   # The openssl enc format has no MAC: some wrong passwords pass the padding
