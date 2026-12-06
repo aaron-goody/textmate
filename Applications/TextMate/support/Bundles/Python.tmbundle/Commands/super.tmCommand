@@ -5,80 +5,67 @@
 	<key>beforeRunningCommand</key>
 	<string>nop</string>
 	<key>command</key>
-	<string>#!/usr/bin/env python
-import sys
-import os
+	<string>#!/bin/bash
+# Inserts a call of the enclosing method on super(), passing the method's
+# arguments. Parses the document with the user's Python (TM_PYTHON), or python3.
+code=$(cat &lt;&lt;'PYTHON'
 import ast
+import os
+import sys
 
+LINE = int(os.environ['TM_LINE_NUMBER'])
+COL = int(os.environ['TM_LINE_INDEX'])
 
+source_lines = sys.stdin.read().splitlines(True) or ['']
+while len(source_lines) &lt; LINE:
+    source_lines.append('\n')
+line = source_lines[LINE - 1]
+# make the line parse (the tab trigger was removed from the document)
+source_lines[LINE - 1] = line[:COL] + 'super' + line[COL:]
 
-LINE = int(os.getenv('TM_LINE_NUMBER'))
-COL = int(os.getenv('TM_LINE_INDEX'))
+def find_method(tree):
+    """ The innermost function defined directly in a class that contains LINE. """
+    found = None
+    def visit(node, in_class):
+        nonlocal found
+        for child in ast.iter_child_nodes(node):
+            is_func = isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef))
+            if is_func and in_class and child.lineno &lt;= LINE &lt;= getattr(child, 'end_lineno', LINE):
+                found = child
+            visit(child, isinstance(child, ast.ClassDef))
+    visit(tree, False)
+    return found
 
-source_lines = sys.stdin.readlines()
+def arguments(func):
+    args = func.args
+    positional = getattr(args, 'posonlyargs', []) + args.args
+    decorators = [getattr(d, 'id', None) for d in func.decorator_list]
+    if positional and 'staticmethod' not in decorators:
+        positional = positional[1:] # self or cls
+    res = [a.arg for a in positional]
+    if args.vararg:
+        res.append('*' + args.vararg.arg)
+    res += ['%s=%s' % (a.arg, a.arg) for a in args.kwonlyargs]
+    if args.kwarg:
+        res.append('**' + args.kwarg.arg)
+    return res
 
-line = source_lines[LINE-1]
-source_lines[LINE-1] = line[:COL] + 'super' + line[COL:]
-source = ''.join(source_lines)
+# code after the caret may be incomplete too: then parse up to the caret line
+method = None
+for lines in (source_lines, source_lines[:LINE]):
+    try:
+        method = find_method(ast.parse(''.join(lines)))
+        break
+    except SyntaxError:
+        pass
 
-class SuperVisitor(ast.NodeVisitor):
-	
-	current_func = None
-	current_args = None
-	snippet = None
-	
-	def __init__(self, current_class=None):
-		self.current_class = current_class
-	
-	def generic_visit(self, node):
-		if getattr(node, 'lineno', -1) &gt;= LINE and getattr(node, 'col_offset', -1) &gt;= COL:
-			# We just passed the node we're looking for, last snippet must be it
-			print SuperVisitor.snippet
-			sys.exit()
-		self_str = "self"
-		arg_strs = []
-		if self.current_args:
-			tab_marker = 4
-			if self.current_args.args:
-				self_str = getattr(self.current_args.args[0],'id', 'self')
-				for arg in self.current_args.args[1:]:
-					arg_strs.append("${%d:%s}" % (tab_marker, arg.id))
-					tab_marker += 1
-			if self.current_args.vararg:
-				arg_strs.append("${%d:*%s}" % (tab_marker, self.current_args.vararg))
-				tab_marker += 1
-			if self.current_args.kwarg:
-				arg_strs.append("${%d:**%s}" % (tab_marker, self.current_args.kwarg))
-				tab_marker += 1
-				
-				
-		SuperVisitor.snippet = "super(${1:%s}, ${2:%s}).${3:%s}(%s)"%(
-			getattr(self.current_class, 'name', 'BaseClass'), 
-			self_str, 
-			getattr(self.current_func, 'name', 'function_name'),
-			', '.join(arg_strs)
-		)
-		return super(SuperVisitor, self).generic_visit(node)
-	
-	# 'arguments' always means function argspecs (never call args)
-	def visit_arguments(self, node):
-		if not self.current_args and self.current_class and self.current_func:
-			self.current_args = node
-		return self.generic_visit(node)
-	
-	def visit_FunctionDef(self, node):
-		if not self.current_func:
-			self.current_func = node
-			returning = self.generic_visit(node)
-			self.current_func = None
-			self.current_args = None
-		return self.generic_visit(node)
-	
-	def visit_ClassDef(self, node):
-		return SuperVisitor(node).generic_visit(node)
-	
-
-SuperVisitor().visit(ast.parse(source))</string>
+name = method.name if method else 'function_name'
+args = arguments(method) if method else []
+args = ', '.join('${%d:%s}' % (i, arg.replace('$', '\\$').replace('}', '\\}')) for i, arg in enumerate(args, 2))
+sys.stdout.write('super().${1:%s}(%s)' % (name, args))
+PYTHON
+)
+exec "${TM_PYTHON:-python3}" -c "$code"</string>
 	<key>input</key>
 	<string>document</string>
 	<key>name</key>

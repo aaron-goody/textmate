@@ -5,9 +5,10 @@
 	<key>beforeRunningCommand</key>
 	<string>nop</string>
 	<key>command</key>
-	<string>#!/usr/bin/env python
-# -*- coding: utf-8 -*-
-
+	<string>#!/bin/bash
+# Evaluates the selection (or current line) as a Python expression with the
+# user's Python (TM_PYTHON), or python3.
+code=$(cat &lt;&lt;'PYTHON'
 import os
 from sys import stdout, stdin, exit
 
@@ -16,17 +17,18 @@ py = stdin.read()
 try:
     scope = {}
     result = eval(py, globals(), scope)
-except:
+except Exception:
     stdout.write("error evaluating: ‘%s’" % py)
-    exit(206) # exiting with this code show's output in a tooltip 
+    exit(206) # show output in a tooltip
 else:
     if 'TM_SELECTED_TEXT' in os.environ:
         stdout.write(" #=&gt; ")
     else:
         stdout.write("\n")
     stdout.write(repr(result))
-
-</string>
+PYTHON
+)
+PYTHONIOENCODING=utf-8 exec "${TM_PYTHON:-python3}" -c "$code"</string>
 	<key>fallbackInput</key>
 	<string>line</string>
 	<key>input</key>
