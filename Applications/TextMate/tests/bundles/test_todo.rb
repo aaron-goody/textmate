@@ -111,6 +111,13 @@ class TestTODOBundle < Minitest::Test
     assert_equal "/*\n\tTODO $0\n*/", out
   end
 
+  def test_help
+    out, err, status = run_command('Help')
+    assert status.success?, err
+    assert_includes out, %{<a href="javascript:void(0)" onClick="TextMate.system(}
+    refute_match(%r{<span[^>]*>[^<]*</a>}, out)
+  end
+
   def test_open_radar_rejects_other_text
     out, err, status = run_command('Open Radar', stdin: 'radar://nope')
     assert status.success?, err
