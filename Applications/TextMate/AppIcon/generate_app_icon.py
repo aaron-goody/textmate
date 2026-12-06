@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Generate AppIcon.icon, TextMate’s app icon (an Icon Composer document).
 
-The icon is a purple African daisy whose petals form a rounded square: each
-petal’s length depends on its angle so its tip lands on a superellipse just
-inside the icon’s edge. It is drawn as three SVG layers so Liquid Glass gives them depth: back petals, front
+The icon is a purple African daisy whose petals form a rounded square and
+fill it edge to edge: each petal’s length depends on its angle so its tip
+lands on a superellipse. The back petals’ superellipse lies just outside the
+icon, so they run under its edge; the front petals’ tips stay inside. It is drawn as three SVG layers so Liquid Glass gives them depth: back petals, front
 petals (with the dark throat) and the seed head, each with a dark mode
 variant, on a light or dark background.
 
@@ -143,8 +144,8 @@ os.makedirs(os.path.join(OUT, 'Assets'), exist_ok=True)
 for name, pal in PALETTES.items():
 	suffix = '' if name == 'light' else '-dark'
 	files = {
-		f'back{suffix}.svg':  svg(ring(pal, 'back', 20, 482, 128, 360 / 40, 1.0, 1)),
-		f'front{suffix}.svg': svg(ring(pal, 'front', 20, 446, 120, 0, 1.0, 2) + throat(pal)),
+		f'back{suffix}.svg':  svg(ring(pal, 'back', 20, 560, 165, 360 / 40, 1.0, 1)),
+		f'front{suffix}.svg': svg(ring(pal, 'front', 20, 468, 124, 0, 1.0, 2) + throat(pal)),
 		f'disc{suffix}.svg':  disc(pal),
 	}
 	for fname, content in files.items():
@@ -160,8 +161,8 @@ def layer (name, glass):
 
 icon = {
 	'fill-specializations': [
-		{ 'value': { 'linear-gradient': [ 'display-p3:1.00,0.94,1.00,1.00', 'display-p3:0.93,0.82,0.98,1.00' ] } },
-		{ 'appearance': 'dark', 'value': { 'linear-gradient': [ 'display-p3:0.16,0.05,0.22,1.00', 'display-p3:0.05,0.01,0.08,1.00' ] } },
+		{ 'value': { 'linear-gradient': [ 'display-p3:0.55,0.16,0.68,1.00', 'display-p3:0.40,0.08,0.52,1.00' ] } },
+		{ 'appearance': 'dark', 'value': { 'linear-gradient': [ 'display-p3:0.24,0.04,0.32,1.00', 'display-p3:0.12,0.01,0.17,1.00' ] } },
 	],
 	'groups': [
 		{ 'name': 'Seed head',    'layers': [ layer('disc', True) ],  'shadow': { 'kind': 'neutral', 'opacity': 0.5 }, 'translucency': { 'enabled': False, 'value': 0.5 }, 'specular': True },

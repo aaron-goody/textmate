@@ -3,8 +3,8 @@
     {
       "value": {
         "linear-gradient": [
-          "display-p3:1.00,0.94,1.00,1.00",
-          "display-p3:0.93,0.82,0.98,1.00"
+          "display-p3:0.55,0.16,0.68,1.00",
+          "display-p3:0.40,0.08,0.52,1.00"
         ]
       }
     },
@@ -12,8 +12,8 @@
       "appearance": "dark",
       "value": {
         "linear-gradient": [
-          "display-p3:0.16,0.05,0.22,1.00",
-          "display-p3:0.05,0.01,0.08,1.00"
+          "display-p3:0.24,0.04,0.32,1.00",
+          "display-p3:0.12,0.01,0.17,1.00"
         ]
       }
     }
