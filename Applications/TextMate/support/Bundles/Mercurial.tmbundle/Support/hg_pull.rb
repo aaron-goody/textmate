@@ -1,19 +1,13 @@
 # encoding: utf-8
+# hg pull with the default path; prints hg's output (shown as a tool tip).
 
-bundle			= ENV['TM_BUNDLE_SUPPORT']
-support			= ENV['TM_SUPPORT_PATH']
-hg             = ENV['TM_HG'] || 'hg'
-work_path      = ENV['WorkPath']
+require 'open3'
+require ENV['TM_SUPPORT_PATH'] + '/lib/progress'
 
-require (support + '/lib/progress')
+hg        = ENV['TM_HG'] || 'hg'
+work_path = ENV['WorkPath'] || Dir.pwd
 
-
-
-TextMate::call_with_progress(:title => "Pull from default repos.",
-                           :message => "Accessing Parent Repository…",
-                           :output_filepath => nil) do
-
-   `cd "#{work_path}";#{hg} pull`
-
+out = TextMate::call_with_progress(:title => "Pull from default repos.", :message => "Accessing Parent Repository…") do
+   Open3.capture2e({ 'HGPLAIN' => '1' }, hg, 'pull', chdir: work_path, stdin_data: '').first
 end
-
+print out

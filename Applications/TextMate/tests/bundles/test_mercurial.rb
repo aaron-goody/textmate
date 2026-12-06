@@ -332,6 +332,9 @@ class TestMercurial < Minitest::Test
         print({ 'eventInfo' => answer.empty? ? {} : { 'returnArgument' => [ answer ] } }.to_plist)
       end
     when 'alert' then print({ 'buttonClicked' => ENV['HG_TEST_ALERT_BUTTON'].to_i }.to_plist)
+    when '-a'    then STDIN.read; print 'token' # progress window: open,
+    when '-t'    then STDIN.read                # update,
+    when '-x'    then nil                       # close
     end
   RUBY
 
@@ -434,6 +437,16 @@ class TestMercurial < Minitest::Test
     assert status.success?, err
     assert_equal "Reverted “file.txt”, “a b.txt” to revision 1.\n", out
     assert_equal "revert|-r|1|--|#{@work}/file.txt|#{@work}/a b.txt|HGPLAIN=1", hg_calls.last
+  end
+
+  def test_pull_and_push
+    fake('hg', "#!/bin/sh\necho \"$*|HGPLAIN=$HGPLAIN\" >> \"#{@dir}/hg.log\"\necho \"${1}ing from /remote\"\necho 'no changes found'\n")
+    { 'Pull from default repo' => 'pull', 'Push to default repo' => 'push' }.each do |name, cmd|
+      out, err, status = run_command(name)
+      assert status.success?, "#{name}: #{err}"
+      assert_equal "#{cmd}ing from /remote\nno changes found\n", out, name # used to print nothing
+      assert_equal "#{cmd}|HGPLAIN=1", hg_calls.last
+    end
   end
 
   def test_view_revision
