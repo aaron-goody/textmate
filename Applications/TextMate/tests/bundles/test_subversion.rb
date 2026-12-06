@@ -292,6 +292,17 @@ class TestSubversion < Minitest::Test
     assert_equal [ 'mv', 'a b.txt', 'dir/c.txt' ], svn_args
   end
 
+  def test_run_uses_english_messages
+    fake('svn', "#!/bin/sh\necho \"messages=$LC_MESSAGES ctype=$LC_CTYPE all=${LC_ALL-unset}\"\n")
+    code = "require ENV['TM_BUNDLE_SUPPORT'] + '/lib/subversion'; print Subversion.run('info')"
+    out, err, status = Open3.capture3(env('LC_MESSAGES' => 'de_DE.UTF-8', 'LC_CTYPE' => 'en_US.UTF-8', 'LC_ALL' => nil), RbConfig.ruby, '-e', code)
+    assert status.success?, err
+    assert_equal "messages=C ctype=en_US.UTF-8 all=unset\n", out
+    out, err, status = Open3.capture3(env('LC_ALL' => 'de_DE.UTF-8'), RbConfig.ruby, '-e', code)
+    assert status.success?, err
+    assert_equal "messages=C ctype=de_DE.UTF-8 all=unset\n", out
+  end
+
   def test_status_view
     out, err, status = run_script('bin/status.rb', @work)
     assert_equal 205, status.exitstatus, err # exit_show_html

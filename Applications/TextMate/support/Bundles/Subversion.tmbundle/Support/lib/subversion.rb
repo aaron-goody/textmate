@@ -41,8 +41,13 @@ module Subversion
 
     def run(*cmd, &error_handler)
       cmd = cmd.flatten.map { |arg| arg.kind_of?(Pathname) ? arg.to_s : arg } # Pathname#to_str is gone (1.9)
-      out, err = TextMate::Process.run(svn, cmd, :buffer => false)
-    
+      # The bundle parses svn’s messages (update/checkout results, errors), so
+      # have them in English; LC_ALL would override that, and must not be C
+      # as svn converts file names using the character set (LC_CTYPE).
+      env = { 'LC_MESSAGES' => 'C' }
+      env.merge!('LC_ALL' => nil, 'LC_CTYPE' => ENV['LC_ALL']) if ENV['LC_ALL']
+      out, err = TextMate::Process.run(svn, cmd, :buffer => false, :env => env)
+
       if error_handler.nil?
         if $? != 0
           if err =~ /'(.+)' is not a working copy/
