@@ -123,7 +123,7 @@ class Connector
       if @server == 'mysql'
         return '"' + @@connector.escape_string(value) + '"'
       else
-        return "'" + PGconn.escape(value) + "'"
+        return "'" + @@connector.escape_string(value) + "'"
       end
     else
       return value.to_s
@@ -237,7 +237,6 @@ def get_connection
     else
       # Rethrow other errors (e.g. host not found)
       message = error.message
-      message = message.split("\t")[2][1..-1] rescue message if error.is_a? RuntimeError
       raise ConnectorException.new(message)
     end
   end

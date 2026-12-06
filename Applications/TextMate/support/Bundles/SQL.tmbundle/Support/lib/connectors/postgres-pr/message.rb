@@ -137,7 +137,15 @@ class Authentification < Message
   end
 end
 
+# TextMate: keep the type of an unsupported request for the error message.
 class UnknownAuthType < Authentification
+  attr_reader :auth_type
+
+  def parse(buffer)
+    buffer.position = 5
+    @auth_type = buffer.read_int32_network
+    buffer.read_rest
+  end
 end
 
 class AuthentificationOk < Authentification 
@@ -192,9 +200,73 @@ class AuthentificationMD5Password < Authentification
   def salt_size; 4 end
 end
 
-class AuthentificationSCMCredential < Authentification 
+class AuthentificationSCMCredential < Authentification
   register_auth_type 6
 end
+
+# --- TextMate addition: SASL authentication (PostgreSQL 10+), see scram.rb ---
+
+class AuthentificationSASL < Authentification
+  register_auth_type 10
+  attr_accessor :mechanisms
+
+  def parse(buffer)
+    super do
+      @mechanisms = []
+      while buffer.position < buffer.size && (mechanism = buffer.read_cstring) != ''
+        @mechanisms << mechanism
+      end
+    end
+  end
+end
+
+module SASLDataMixin
+  attr_accessor :data
+
+  def parse(buffer)
+    super do
+      @data = buffer.read_rest
+    end
+  end
+end
+
+class AuthentificationSASLContinue < Authentification
+  register_auth_type 11
+  include SASLDataMixin
+end
+
+class AuthentificationSASLFinal < Authentification
+  register_auth_type 12
+  include SASLDataMixin
+end
+
+# Frontend messages sharing the type byte of PasswordMessage ('p'), so they
+# are not registered for reading.
+class SASLInitialResponse < Message
+  fields :mechanism, :data
+  def message_type; ?p.ord end
+
+  def dump
+    super(@mechanism.bytesize + 1 + 4 + @data.bytesize) do |buffer|
+      buffer.write_cstring(@mechanism)
+      buffer.write_int32_network(@data.bytesize)
+      buffer.write(@data)
+    end
+  end
+end
+
+class SASLResponse < Message
+  fields :data
+  def message_type; ?p.ord end
+
+  def dump
+    super(@data.bytesize) do |buffer|
+      buffer.write(@data)
+    end
+  end
+end
+
+# --- end of TextMate addition ---
 
 class PasswordMessage < Message
   register_message_type ?p

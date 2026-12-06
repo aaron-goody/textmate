@@ -37,9 +37,14 @@ class PGconn
 
   alias exec query
 
+  # TextMate: assumes standard_conforming_strings (the default since
+  # PostgreSQL 9.1); PGconn#escape_string asks the server.
   def self.escape(str)
-    # TODO: correct?
-    str.gsub(/\\/){ '\\\\' }.gsub(/'/){ '\\\'' }
+    str.gsub("'", "''")
+  end
+
+  def escape_string(str)
+    @conn.escape_string(str)
   end
 
 end

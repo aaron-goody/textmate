@@ -10,6 +10,7 @@ require 'postgres-pr/message'
 require 'postgres-pr/version'
 require 'uri'
 require 'socket'
+require 'postgres-pr/scram'
 
 module PostgresPR
 
@@ -20,14 +21,20 @@ class Connection
   # A block which is called with the NoticeResponse object as parameter.
   attr_accessor :notice_processor
 
-  def initialize(database, user, password=nil, uri = nil)
+  attr_reader :params
+
+  # TextMate: +ssl+ is :prefer (default; TLS without certificate checks if the
+  # server offers it, like libpq’s sslmode=prefer), :require or :disable.
+  def initialize(database, user, password=nil, uri = nil, ssl: :prefer, ssl_context: nil)
     uri ||= DEFAULT_URI
 
     @params = {}
     establish_connection(uri)
+    negotiate_ssl(ssl, ssl_context) unless ssl == :disable || @conn.is_a?(UNIXSocket)
   
-    @conn << StartupMessage.new(PROTO_VERSION, 'user' => user, 'database' => database).dump
+    @conn << StartupMessage.new(PROTO_VERSION, 'user' => user, 'database' => database, 'client_encoding' => 'UTF8').dump
 
+    scram = nil
     loop do
       msg = Message.read(@conn)
 
@@ -49,12 +56,30 @@ class Connection
         m = 'md5' + m
         @conn << PasswordMessage.new(m).dump
 
-      when AuthentificationKerberosV4, AuthentificationKerberosV5, AuthentificationSCMCredential
-        raise "unsupported authentification"
+      when AuthentificationSASL
+        raise ArgumentError, "no password specified" if password.nil?
+        unless msg.mechanisms.include?(ScramSHA256::MECHANISM)
+          raise "unsupported SASL authentication mechanisms: #{msg.mechanisms.join(', ')}"
+        end
+        scram = ScramSHA256.new(password)
+        @conn << SASLInitialResponse.new(ScramSHA256::MECHANISM, scram.client_first_message).dump
+
+      when AuthentificationSASLContinue
+        raise "unexpected SASL message" unless scram
+        @conn << SASLResponse.new(scram.client_final_message(msg.data)).dump
+
+      when AuthentificationSASLFinal
+        raise "unexpected SASL message" unless scram
+        scram.verify_server_final(msg.data)
+        scram = nil
+
+      when AuthentificationKerberosV4, AuthentificationKerberosV5, AuthentificationSCMCredential, UnknownAuthType
+        raise "unsupported authentication type #{msg.auth_type}"
 
       when AuthentificationOk
+        raise "SCRAM authentication failed: no server signature" if scram
       when ErrorResponse
-        raise msg.field_values.join("\t").force_encoding('UTF-8')
+        raise PostgresPR.error_message(msg)
       when NoticeResponse
         @notice_processor.call(msg) if @notice_processor
       when ParameterStatus
@@ -73,7 +98,8 @@ class Connection
 
   def close
     raise "connection already closed" if @conn.nil?
-    @conn.shutdown
+    @conn << Terminate.new.dump rescue nil
+    @conn.close
     @conn = nil
   end
 
@@ -114,7 +140,7 @@ class Connection
       end
     end
 
-    raise errors.map{|e| e.field_values.join("\t") }.join("\n").force_encoding('UTF-8') unless errors.empty?
+    raise errors.map { |e| PostgresPR.error_message(e) }.join("\n") unless errors.empty?
 
     result
   end
@@ -129,7 +155,37 @@ class Connection
       'unix:' + File.join(DEFAULT_PATH, '.s.PGSQL.' + DEFAULT_PORT.to_s)  
     end
 
+  # TextMate: escape +str+ for use inside '…', which only treat backslashes
+  # specially when standard_conforming_strings is off (the default before 9.1).
+  def escape_string(str)
+    str = str.gsub("'", "''")
+    str = str.gsub('\\') { '\\\\' } unless @params["standard_conforming_strings"] == "on"
+    str
+  end
+
   private
+
+  SSL_REQUEST_CODE = 80877103
+
+  def negotiate_ssl(mode, context)
+    @conn << SSLRequest.new(SSL_REQUEST_CODE).dump
+    case answer = @conn.read(1)
+    when "S"
+      require "openssl"
+      unless context
+        context = OpenSSL::SSL::SSLContext.new
+        context.verify_mode = OpenSSL::SSL::VERIFY_NONE
+      end
+      ssl = OpenSSL::SSL::SSLSocket.new(@conn, context)
+      ssl.sync_close = true
+      ssl.connect
+      @conn = ssl
+    when "N"
+      raise "server does not support SSL, but SSL was required" if mode == :require
+    else
+      raise "unexpected answer to SSLRequest: #{answer.inspect}"
+    end
+  end
 
   # tcp://localhost:5432
   # unix:/tmp/.s.PGSQL.5432
@@ -144,6 +200,13 @@ class Connection
       raise 'unrecognized uri scheme format (must be tcp or unix)'
     end
   end
+end
+
+# TextMate: the message (“M”) field of an ErrorResponse, with the severity.
+def self.error_message(msg)
+  fields = [ msg.field_type.chr + msg.field_values.first.to_s, *msg.field_values.drop(1) ]
+  fields = fields.to_h { |field| [ field[0], field[1..].force_encoding("UTF-8") ] }
+  [ fields["S"], fields["M"] || msg.field_values.join(" ") ].compact.join(":  ")
 end
 
 end # module PostgresPR

@@ -9,3 +9,15 @@ mysql.rb, mysql/
   repeat the scramble when XOR-ing passwords of 20 bytes or more for RSA
   encryption, as the server does (upstream raises TypeError).
 
+postgres-pr/, postgres-compat.rb, buffer.rb, binary_reader.rb, binary_writer.rb, byteorder.rb
+  postgres-pr 0.4.0 by Michael Neumann (2005), Ruby’s license or BSD (see the
+  file headers), ported to Ruby 4. Maintained forks (sequel-postgres-pr,
+  jeremyevans-postgres-pr) support neither SCRAM nor SSL, and the one that does
+  (Metasploit’s) depends on Rex, so this copy has local additions, marked
+  “TextMate:”:
+  - postgres-pr/scram.rb: SCRAM-SHA-256 (RFC 5802/7677, PostgreSQL 10+, the
+    default password_encryption since PostgreSQL 14), with SASLprep.
+  - postgres-pr/message.rb: SASL authentication messages.
+  - postgres-pr/connection.rb: SSL (sslmode prefer by default, no certificate
+    verification; :require/:disable), client_encoding UTF8, error messages as
+    “SEVERITY:  message”, escape_string honoring standard_conforming_strings.
