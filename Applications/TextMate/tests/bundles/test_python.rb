@@ -167,7 +167,7 @@ class TestPythonBundle < Minitest::Test
   def run_in_terminal (file, processes, extra_env = {}, stdin = '')
     fake_tool('ps', "[ \"$*\" = '-x -o ucomm=' ] || exit 1\nprintf '%s\\n' #{processes.map { |p| "'#{p}'" }.join(' ')}")
     fake_tool('osascript', "cat >'#{@dir}/script.applescript'\nprintf '%s\\n' \"$@\" >'#{@dir}/osascript.args'")
-    _, err, status = run_command(file, { 'TM_TERMINAL' => nil }.merge(extra_env), stdin)
+    _, err, status = run_command(file, { 'TM_TERMINAL' => nil, 'TM_TERMINAL_USE_TABS' => nil }.merge(extra_env), stdin)
     assert status.success?, err
     assert_empty err
     [ File.read(File.join(@dir, 'script.applescript')), File.read(File.join(@dir, 'osascript.args')).lines(chomp: true) ]

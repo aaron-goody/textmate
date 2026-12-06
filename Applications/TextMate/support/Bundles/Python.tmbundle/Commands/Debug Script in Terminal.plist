@@ -11,43 +11,7 @@
 # Quote for the shell running in the terminal (sh, bash, zsh, fish).
 q () { local s=${1//\'/\'\\\'\'}; printf "'%s'" "$s"; }
 
-# Run a command line in a new iTerm2 tab or a new Terminal window: the one
-# TM_TERMINAL names (iTerm or Terminal), else iTerm2 if it is running. The
-# command line is an argument to osascript, so it needs no AppleScript escaping.
-run_in_terminal () {
-	local app=Terminal
-	case "$TM_TERMINAL" in
-		[iI][tT][eE][rR][mM]*) app=iTerm2 ;;
-		'') ps -x -o ucomm= | grep -qx ' *iTerm2 *' &amp;&amp; app=iTerm2 ;;
-	esac
-
-	if [[ $app == iTerm2 ]]; then
-		osascript - "$1" &lt;&lt;'APPLESCRIPT'
-on run argv
-	tell application "iTerm2"
-		activate
-		if exists the first window then
-			tell the first window to set newTab to (create tab with default profile)
-		else
-			set newTab to current tab of (create window with default profile)
-		end if
-		tell the current session of newTab to write text (item 1 of argv)
-	end tell
-end run
-APPLESCRIPT
-	else
-		osascript - "$1" &lt;&lt;'APPLESCRIPT'
-on run argv
-	tell application "Terminal"
-		activate
-		do script (item 1 of argv)
-	end tell
-end run
-APPLESCRIPT
-	fi
-}
-
-run_in_terminal "$(q "${TM_PYTHON:-python3}") -m pdb $(q "$TM_FILEPATH")"
+"$TM_SUPPORT_PATH/bin/tm_run_in_terminal" "$(q "${TM_PYTHON:-python3}") -m pdb $(q "$TM_FILEPATH")"
 </string>
 	<key>input</key>
 	<string>none</string>

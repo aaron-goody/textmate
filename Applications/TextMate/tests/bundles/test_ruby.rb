@@ -207,7 +207,7 @@ class TestRubyBundle < Minitest::Test
   def run_in_terminal (processes, env)
     fake_tool('ps', "[ \"$*\" = '-x -o ucomm=' ] || exit 1\nprintf '%s\\n' #{processes.map { |p| "'#{p}'" }.join(' ')}\n")
     fake_tool('osascript', "cat >'#{@dir}/script.applescript'\nprintf '%s\\n' \"$@\" >'#{@dir}/osascript.args'\n")
-    output_of('Commands/Run Script in Terminal.tmCommand', stdin: "puts 1\n", env: { 'TM_TERMINAL' => nil }.merge(env))
+    output_of('Commands/Run Script in Terminal.tmCommand', stdin: "puts 1\n", env: { 'TM_TERMINAL' => nil, 'TM_TERMINAL_USE_TABS' => nil }.merge(env))
     [ File.read(File.join(@dir, 'script.applescript')), File.read(File.join(@dir, 'osascript.args')).lines(chomp: true) ]
   end
 
