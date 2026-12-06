@@ -1,6 +1,7 @@
 #!/usr/bin/env tmruby
 
 require 'optparse'
+require 'tmpdir'
 require File.dirname(__FILE__) + "/../lib/subversion"
 require "#{ENV['TM_SUPPORT_PATH']}/lib/tm/process"
 require "#{ENV['TM_BUNDLE_SUPPORT']}/lib/operation_helper/revision_chooser"
@@ -29,11 +30,15 @@ revision = Subversion::RevisionChooser.new(target).revision.to_s if revision == 
 content = Subversion.cat(target, revision)
   
 if send_to_mate
-  tmp = File.new((ENV['TMPDIR'] || '/tmp') + "/" + File.basename(target.sub(/\@.+$/, '')), "w")
-  tmp.write content
-  tmp.flush
-  out, err = TextMate::Process.run("mate", "-w", tmp.path)
-  abort err if $? != 0
+  # A private directory, so the file keeps its name (for the grammar) without
+  # clobbering another revision of it being viewed.
+  name = File.basename(target.sub(/\@.+$/, ''))
+  Dir.mktmpdir('tm_svn_cat') do |dir|
+    path = File.join(dir, name)
+    File.write(path, content)
+    out, err = TextMate::Process.run(ENV['TM_MATE'] || 'mate', '-w', '--name', "#{name} (r#{revision})", path)
+    abort err if $? != 0
+  end
 else
   $stdout << content
 end

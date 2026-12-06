@@ -77,10 +77,10 @@ unless files.empty?
     TextMate.exit_discard unless external
   else
     if send_to_mate
-      tmp = Tempfile.new(files.map{ |f| File.basename(f.sub(/\@.+$/, '')) }.join('-'), ENV['TMPDIR'] || '/tmp')
+      tmp = Tempfile.new([ files.map{ |f| File.basename(f.sub(/\@.+$/, '')) }.join('-') + '-', '.diff' ])
       tmp.write diff
       tmp.flush
-      out, err = TextMate::Process.run("mate", "-w", tmp.path)
+      out, err = TextMate::Process.run(ENV['TM_MATE'] || 'mate', '-w', tmp.path)
       abort err if $? != 0
     else
       external ? $stdout << diff : TextMate.exit_create_new_document(diff)

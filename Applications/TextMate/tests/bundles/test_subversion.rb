@@ -369,6 +369,35 @@ class TestSubversion < Minitest::Test
     assert_equal [ 'cat', '--revision', '3', File.join(@work, 'file.txt') ], svn_args
   end
 
+  # Fake mate: records its arguments and the content of the file it is given.
+  def fake_mate
+    fake('mate', "#!/bin/sh\nfor arg in \"$@\"; do printf '%s\\n' \"$arg\"; done > \"#{@dir}/mate.args\"\n" \
+                 "for last; do :; done; cp \"$last\" \"#{@dir}/mate.content\"\n")
+    File.join(@bin, 'mate')
+  end
+
+  def test_cat_to_mate
+    out, err, status = run_script('bin/cat.rb', '--revision=3', '--send-to-mate', File.join(@work, 'file.txt'), extra: { 'TM_MATE' => fake_mate })
+    assert status.success?, err
+    assert_empty out
+    args = File.read(File.join(@dir, 'mate.args')).split("\n")
+    assert_equal [ '-w', '--name', 'file.txt (r3)' ], args[0..2]
+    assert_equal 'file.txt', File.basename(args[3])
+    refute_equal File.join(Dir.tmpdir, 'file.txt'), args[3] # not a fixed path shared by all revisions
+    refute File.exist?(args[3]) # cleaned up when mate returns
+    assert_equal "line one\n<line> two\n", File.read(File.join(@dir, 'mate.content'))
+  end
+
+  def test_diff_to_mate
+    File.write(File.join(@dir, 'diff.out'), "Index: file.txt\n===\n--- file.txt\n+++ file.txt\n@@ -1 +1 @@\n-a\n+b\n")
+    _, err, status = run_script('bin/diff.rb', '--revision=BASE', '--send-to-mate', File.join(@work, 'file.txt'), extra: { 'TM_MATE' => fake_mate })
+    assert status.success?, err
+    args = File.read(File.join(@dir, 'mate.args')).split("\n")
+    assert_equal '-w', args[0]
+    assert_match(/\Afile\.txt-.*\.diff\z/, File.basename(args[1]))
+    assert_includes File.read(File.join(@dir, 'mate.content')), "-a\n+b\n"
+  end
+
   def test_diff_to_stdout
     File.write(File.join(@dir, 'diff.out'), "Index: file.txt\n===\n--- file.txt\n+++ file.txt\n@@ -1 +1 @@\n-a\n+b\n")
     out, err, status = run_script('bin/diff.rb', '--revision=BASE', '--external', File.join(@work, 'file.txt'))
