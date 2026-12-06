@@ -551,3 +551,93 @@ class TestMercurial < Minitest::Test
     refute File.exist?(File.dirname(args[3])), 'temporary directory left behind'
   end
 end
+
+# The same commands against a real repository, to catch changes in hg's
+# output. Skipped when Mercurial is not installed.
+class TestMercurialWithHg < TestMercurial
+  HG = ENV['TM_HG'] || [ *ENV['PATH'].split(':'), '/opt/homebrew/bin', '/usr/local/bin' ].map { |dir| File.join(dir, 'hg') }.find { |path| File.executable?(path) }
+
+  # Only the tests below, not the inherited ones (they need the fake hg).
+  TestMercurial.public_instance_methods(false).grep(/\Atest_/).each { |name| undef_method(name) }
+
+  def setup
+    skip 'Mercurial not installed' unless HG
+    super
+    @dir  = File.realpath(@dir)
+    @work = File.join(@dir, 'work dir')
+    @bin  = File.join(@dir, 'bin')
+    File.delete(File.join(@bin, 'hg'))
+    hg!('init')
+    hg!('add', 'file.txt')
+    hg!('commit', '-m', 'Initial')
+    File.write(File.join(@work, 'file.txt'), "first line\n<second> & line\n")
+    hg!('commit', '-u', 'Eve <eve@example.com>', '-m', "Evil <%= `touch PWNED` %>\n\nmore")
+  end
+
+  def env (extra = {})
+    super({ 'TM_HG' => HG, 'HGRCPATH' => File.join(@dir, 'hgrc'), 'HGUSER' => 'Test <test@example.com>', 'TZ' => 'UTC' }.merge(extra))
+  end
+
+  def hg! (*args, dir: @work)
+    out, status = Open3.capture2e(env, HG, *args, chdir: dir)
+    assert status.success?, "hg #{args.join(' ')}: #{out}"
+    out
+  end
+
+  def test_real_log
+    fake('mate', "#!/bin/sh\necho \"$*\" > \"#{@dir}/mate.args\"\ncat > \"#{@dir}/mate.stdin\"\n")
+    out, err, status = run_command('Log -v')
+    assert status.success?, err
+    refute File.exist?(File.join(@work, 'PWNED'))
+    assert_includes out, '<tr><th>User:</th><td>Eve &lt;eve@example.com&gt;</td></tr>'
+    assert_includes out, "<pre>Evil &lt;%= `touch PWNED` %&gt;\n\nmore</pre>"
+    assert_includes out, "txmt://open?url=file%3a%2f%2f#{ERB::Util.url_encode(File.join(@work, 'file.txt'))}"
+    assert_match(/<tr><th>Revision:<\/th><td>0 <small>\([0-9a-f]{40}\)<\/small>/, out)
+
+    cmd = JSON.parse(CGI.unescapeHTML(out[/onclick="([^"]*)">Diff With Previous/, 1])[/\Arun_command\((".*")\); return false;\z/, 1])
+    _, err, status = Open3.capture3(env('TM_MATE' => File.join(@bin, 'mate')), '/bin/bash', '-c', cmd)
+    assert status.success?, err
+    assert_includes File.read(File.join(@dir, 'mate.stdin')), "\n+<second> & line\n"
+    assert_equal "--no-wait --type source.diff --name file.txt (r1).diff\n", File.read(File.join(@dir, 'mate.args'))
+  end
+
+  def test_real_incoming_and_outgoing
+    clone = File.join(@dir, 'clone')
+    hg!('clone', '-q', @work, clone)
+    out, err, status = run_command('incoming', extra: { 'TM_DIRECTORY' => clone, 'WorkPath' => clone })
+    assert status.success?, err
+    assert_includes out, 'no changes found'
+    refute_includes out, 'class="error"'
+
+    File.write(File.join(clone, 'file.txt'), "changed in the clone\n")
+    hg!('commit', '-m', 'From <clone>', dir: clone)
+    out, err, status = run_command('outgoing', extra: { 'TM_DIRECTORY' => clone, 'WorkPath' => clone })
+    assert status.success?, err
+    assert_includes out, '<pre>From &lt;clone&gt;</pre>'
+    assert_includes out, '<li class="modified">'
+  end
+
+  def test_real_status_annotate_update_and_undo
+    File.write(File.join(@work, 'file.txt'), "first line\n")
+    out, err, status = run_command('Status', extra: { 'CommitWindow' => nil })
+    assert status.success?, err
+    assert_includes out, '>file.txt</a>'
+
+    hg!('revert', '--all', '--no-backup')
+    out, err, status = run_command('Annotate', extra: { 'TM_LINE_NUMBER' => '2', 'TM_TAB_SIZE' => '4' })
+    assert status.success?, err
+    refute_includes out, 'class="error"'
+    assert_includes out, '&lt;second> &amp; line'
+
+    hg!('update', '-q', '0')
+    out, = run_script('hg_update.rb')
+    assert_includes out, '<p><strong>1 files updated, 0 files merged, 0 files removed, 0 files unresolved</strong></p>'
+    assert_includes out, '<li>getting file.txt</li>'
+
+    out, err, status = run_command('Undo', extra: { 'HG_TEST_ALERT_BUTTON' => '1' }) # Cancel
+    assert status.success?, err
+    assert_empty out
+    assert_match(/repository tip rolled back to revision 0 \(undo commit\)/, dialog_log)
+    assert_equal "1\n", hg!('log', '-r', 'tip', '-T', '{rev}\n')
+  end
+end
