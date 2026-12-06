@@ -186,7 +186,7 @@ function openWithFinder(filename,id){
 
 function sendDiffToTextMate(filename,id){
 	TextMate.isBusy = true;
-	cmd = ENV['TM_SVN'] + ' diff --non-recursive --diff-cmd diff ' + filename + '|"$TM_MATE" &>/dev/console &';
+	cmd = ENV['TM_SVN'] + ' diff --depth=files --diff-cmd diff ' + filename + '|"$TM_MATE" &>/dev/console &';
 	document.getElementById('commandOutput').innerHTML += TextMate.system(cmd, null).outputString + ' \n'
 	TextMate.isBusy = false;
 };

@@ -105,7 +105,7 @@ These commands operate on the active file.
 
 *	__Resolved__
 
-	Removes conflict-related artifact files for the selected file, allowing the file to be committed after you have fixed the conflicts. Does not remove conflict markers or resolve conflicts itself.
+	Removes conflict-related artifact files for the selected file, allowing the file to be committed after you have fixed the conflicts. Does not remove conflict markers or resolve conflicts itself. Equivalent to `svn resolve --accept working`.
 
 ## Check Out
 

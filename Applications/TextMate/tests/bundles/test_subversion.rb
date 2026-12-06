@@ -445,6 +445,20 @@ class TestSubversion < Minitest::Test
     assert_match(/alert .*FileMerge Failed.*requires Xcode/, File.read(File.join(@dir, 'dialog.log')))
   end
 
+  def test_resolved_uses_svn_resolve
+    fake('dialog', "#!/bin/sh\ncat >/dev/null\n")
+    _, err, status = run_script('bin/resolved.rb', File.join(@work, 'file.txt'), File.join(@work, 'a@2x.png'))
+    assert status.success?, err
+    assert_equal [ 'resolve', '--accept', 'working', File.join(@work, 'file.txt'), File.join(@work, 'a@2x.png@') ], svn_args
+
+    FileUtils.rm_f(File.join(@dir, 'svn.args'))
+    out, err, status = run_script('bin/commit_helper.rb', 'resolve', '--accept', 'working', '/repo/wc')
+    assert status.success?, err
+    assert_equal "M:?:AM+LK\n", out
+    assert_equal [ 'resolve', '--accept', 'working', '/repo/wc', 'status', '--xml', '/repo/wc' ], svn_args
+    refute_match(/\bresolved\b/, File.read(File.join(SUPPORT, 'lib', 'operation_helper', 'commit_transaction.rb')))
+  end
+
   def test_library_debug_entry_points
     # The views open their HTML with the default browser (not Safari).
     fake('open', "#!/bin/sh\ncp \"$1\" \"#{@dir}/opened.html\"\n")
