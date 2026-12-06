@@ -162,22 +162,68 @@ class TestPythonBundle < Minitest::Test
   # = Terminal =
   # ============
 
-  # The shell quoting helper used by “Run Script (Terminal)”.
-  def test_terminal_esc
-    esc = command('Run Script in Python.plist')[/^esc \(\) \{\n.*?^\}\n/m]
-    refute_nil esc
-    out, err, status = Open3.capture3(env, 'bash', '-c', "#{esc}\nesc \"$1\"", 'bash', %q{it's a "test" \ ok})
+  # Runs a Terminal command with fake osascript and ps (listing `processes`);
+  # returns the AppleScript osascript got on stdin and its arguments.
+  def run_in_terminal (file, processes, extra_env = {}, stdin = '')
+    fake_tool('ps', "[ \"$*\" = '-x -o ucomm=' ] || exit 1\nprintf '%s\\n' #{processes.map { |p| "'#{p}'" }.join(' ')}")
+    fake_tool('osascript', "cat >'#{@dir}/script.applescript'\nprintf '%s\\n' \"$@\" >'#{@dir}/osascript.args'")
+    _, err, status = run_command(file, { 'TM_TERMINAL' => nil }.merge(extra_env), stdin)
     assert status.success?, err
-    # shell-quoted, then escaped for embedding in an AppleScript string
-    assert_equal %q{'it'\\\\''s a \"test\" \\\\ ok'}, out
+    assert_empty err
+    [ File.read(File.join(@dir, 'script.applescript')), File.read(File.join(@dir, 'osascript.args')).lines(chomp: true) ]
   end
 
-  def test_terminal_commands_parse
-    [ 'Run Script in Python.plist', 'Debug Script in Terminal.plist' ].each do |file|
-      _, err, status = Open3.capture3('bash', '-n', stdin_data: command(file))
-      assert status.success?, "#{file}: #{err}"
-      assert_includes command(file), 'TPY=${TM_PYTHON:-python3}', file
+  def assert_compiles (applescript)
+    return unless File.executable?('/usr/bin/osacompile')
+    path = File.join(@dir, 'compile.applescript')
+    File.write(path, applescript)
+    out, status = Open3.capture2e('/usr/bin/osacompile', '-o', File.join(@dir, 'compiled.scpt'), path)
+    assert status.success?, out
+  end
+
+  def sq (str)
+    "'" + str.gsub("'", %q{'\\\\''}) + "'"
+  end
+
+  # The command line must survive the user’s shell in the terminal.
+  def assert_runs_in_shells (cmd, expected)
+    fake_tool('clear', '')
+    %w[ /bin/bash /bin/zsh /bin/sh ].select { |sh| File.executable?(sh) }.each do |sh|
+      out, err, status = Open3.capture3(env, sh, '-c', cmd, chdir: '/')
+      assert status.success?, "#{sh}: #{err}"
+      assert_equal expected, out, sh
     end
+  end
+
+  def test_run_script_in_terminal
+    dir = File.join(@dir, %q{it's "a" $dir})
+    Dir.mkdir(dir)
+    path = File.join(dir, 'x.py')
+    py = fake_tool('fake python', %q{printf '%s|' "$PWD" "$@"})
+    script, args = run_in_terminal('Run Script in Python.plist', %w[ Finder iTerm ], { 'TM_FILEPATH' => path, 'TM_DIRECTORY' => dir, 'TM_PYTHON' => py }, "print(1)\n")
+    assert_equal "print(1)\n", File.read(path)
+    assert_match(/tell application "Terminal"/, script)
+    assert_compiles script
+    assert_equal [ '-', "clear; cd #{sq(dir)}; #{sq(py)} #{sq(path)}" ], args
+    assert_runs_in_shells args[1], "#{dir}|#{path}|"
+
+    script, args = run_in_terminal('Run Script in Python.plist', %w[ Finder iTerm2 ], { 'TM_FILEPATH' => nil, 'TM_DIRECTORY' => nil, 'TMPDIR' => @dir }, "print(1)\n")
+    assert_match(/tell application "iTerm2"/, script)
+    refute_match(/terminal|launch session/, script, 'no pre-3.0 iTerm dictionary')
+    assert_compiles script if Dir.exist?('/Applications/iTerm.app')
+    assert_match(%r{\Aclear; 'python3' '(/.+/pythonInTerm\.\w+)'; rm -f '\1'\z}, args[1])
+
+    script, = run_in_terminal('Run Script in Python.plist', %w[ iTerm2 ], { 'TM_FILEPATH' => path, 'TM_TERMINAL' => 'Terminal' })
+    assert_match(/tell application "Terminal"/, script, 'TM_TERMINAL wins')
+    script, = run_in_terminal('Run Script in Python.plist', [], { 'TM_FILEPATH' => path, 'TM_TERMINAL' => 'iTerm' })
+    assert_match(/tell application "iTerm2"/, script)
+  end
+
+  def test_debug_script_in_terminal
+    script, args = run_in_terminal('Debug Script in Terminal.plist', [], 'TM_FILEPATH' => "/tmp/it's.py", 'TM_PYTHON' => '/opt/py thon')
+    assert_match(/tell application "Terminal"/, script)
+    assert_compiles script
+    assert_equal [ '-', %q{'/opt/py thon' -m pdb '/tmp/it'\''s.py'} ], args
   end
 
   # ==================

@@ -203,6 +203,35 @@ class TestRubyBundle < Minitest::Test
     assert_equal "\n#{{ a: 1 }.inspect}\n", out
   end
 
+  # Fake osascript and ps: the AppleScript and its arguments are logged.
+  def run_in_terminal (processes, env)
+    fake_tool('ps', "[ \"$*\" = '-x -o ucomm=' ] || exit 1\nprintf '%s\\n' #{processes.map { |p| "'#{p}'" }.join(' ')}\n")
+    fake_tool('osascript', "cat >'#{@dir}/script.applescript'\nprintf '%s\\n' \"$@\" >'#{@dir}/osascript.args'\n")
+    output_of('Commands/Run Script in Terminal.tmCommand', stdin: "puts 1\n", env: { 'TM_TERMINAL' => nil }.merge(env))
+    [ File.read(File.join(@dir, 'script.applescript')), File.read(File.join(@dir, 'osascript.args')).lines(chomp: true) ]
+  end
+
+  def test_run_script_in_terminal
+    dir = File.join(File.realpath(@dir), %q{it's "a" $dir})
+    Dir.mkdir(dir)
+    path = File.join(dir, 'x.rb')
+    script, args = run_in_terminal(%w[ iTerm ], 'TM_FILEPATH' => path, 'TM_DIRECTORY' => dir, 'TM_RUBY' => '/opt/my ruby')
+    assert_equal "puts 1\n", File.read(path)
+    assert_match(/tell application "Terminal"/, script)
+    q = ->(s) { "'" + s.gsub("'", %q{'\\\\''}) + "'" }
+    assert_equal [ '-', "clear; cd #{q.(dir)}; '/opt/my ruby' #{q.(path)}" ], args
+    if File.executable?('/usr/bin/osacompile')
+      File.write(File.join(@dir, 'compile.applescript'), script)
+      out, status = Open3.capture2e('/usr/bin/osacompile', '-o', File.join(@dir, 'compiled.scpt'), File.join(@dir, 'compile.applescript'))
+      assert status.success?, out
+    end
+
+    script, args = run_in_terminal(%w[ iTerm2 ], 'TM_FILEPATH' => nil, 'TM_DIRECTORY' => nil, 'TM_RUBY' => nil, 'TMPDIR' => @dir)
+    assert_match(/tell application "iTerm2"/, script)
+    refute_match(/terminal|launch session/, script, 'no pre-3.0 iTerm dictionary')
+    assert_match(%r{\Aclear; 'ruby' '(/.+/rubyInTerm\.\w+)'; rm -f '\1'\z}, args[1])
+  end
+
   def test_check_syntax
     fake_tool('open', "echo \"$@\" >>'#{@dir}/open.log'\n")
     out = output_of('Commands/Check Ruby Syntax.plist', stdin: "puts 1\n")
