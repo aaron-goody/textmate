@@ -250,6 +250,6 @@ class TestObjectiveCBundle < Minitest::Test
     skip 'Xcode documentation sets are installed' unless no_docsets?
     out, err, status = run_command('Lookup Cocoa Class.plist', env: { 'TM_CURRENT_WORD' => 'accumulate' })
     assert_equal 205, status.exitstatus, err
-    assert_equal "<meta http-equiv='Refresh' content='0;URL=http://www.cppreference.com/wiki/stl/algorithm/accumulate'>", out
+    assert_equal "<meta http-equiv='Refresh' content='0;URL=https://en.cppreference.com/index.php?search=std%3A%3Aaccumulate'>", out
   end
 end

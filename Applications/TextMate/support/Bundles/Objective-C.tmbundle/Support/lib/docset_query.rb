@@ -4,6 +4,7 @@ require SUPPORT + '/lib/exit_codes'
 require SUPPORT + '/lib/escape'
 require SUPPORT + '/lib/osx/plist'
 require SUPPORT + '/lib/ui'
+require 'cgi/escape'
 
 def find_xcode_prefix
   if ENV['PATH'].split(':').find { |path| File.executable?(File.join(path, 'xcode-select')) }
@@ -119,7 +120,7 @@ def show_document (results, query)
 	end
 
 	if url
-		full = url =~ /^http:/ ? url : "file://#{url}"
+		full = url =~ /^https?:/ ? url : "file://#{url}"
 		TextMate.exit_show_html "<meta http-equiv='Refresh' content='0;URL=#{full}'>"
 	else
 		TextMate.exit_discard
@@ -141,10 +142,11 @@ end
 
 Cxx = Struct.new(:url, :language, :title, :klass)
 
+# CppReferenceWiki.tsf: name ⇥ qualified name. cppreference.com’s search
+# goes straight to the page for an exact title match.
 def cxx_lookup (query)
-  # find . -path './algorithm/start' -prune -or -type f -regex '\./.*/.*' -print|perl -pe 's|^./||; s|^algorithm/([a-z0-9_]+)$|$1\tstd::$1\thttp://www.cppreference.com/wiki/stl/$&|; s|^([a-z_]+)/start$|$1\tstd::$1\thttp://www.cppreference.com/wiki/stl/$&|; s|^([a-z_]+)/([a-z0-9_]+)$|$2\tstd::$1::$2\thttp://www.cppreference.com/wiki/stl/$&|'
-  File.open("#{ENV['TM_BUNDLE_SUPPORT']}/CppReferenceWiki.tsf").grep(/^#{Regexp.escape query}\t([^\t]+)\t([^\t\n]+)$/) do
-    Cxx.new($2, 'C++', $1, query)
+  File.open("#{ENV['TM_BUNDLE_SUPPORT']}/CppReferenceWiki.tsf").grep(/^#{Regexp.escape query}\t([^\t\n]+)$/) do
+    Cxx.new("https://en.cppreference.com/index.php?search=#{CGI.escape($1)}", 'C++', $1, query)
   end
 end
 
