@@ -26,6 +26,20 @@ class TestJavaScriptBundle < Minitest::Test
     out
   end
 
+  def test_copy_as_bookmarklet
+    Dir.mktmpdir do |dir|
+      File.write(File.join(dir, 'pbcopy'), "#!/bin/sh\ncat > '#{dir}/clipboard'\n")
+      File.chmod(0755, File.join(dir, 'pbcopy'))
+      src = "// a comment\nvar s = \"héllo  wörld\";\n\tif (x < 1) {  alert('hi'); }  \n  // indented comment\ndone();\n"
+      bookmarklet = "javascript:var%20s%20=%20%22h%C3%A9llo%20w%C3%B6rld%22;if%20(x%20<%201)%20{%20alert(%27hi%27);%20}done();"
+      out, err, status = run_command('Copy as Bookmarklet to Clipboard.tmCommand', stdin: "// javascript:old\n" + src, env: { 'PATH' => "#{dir}:#{BundleSupportTest::SUPPORT}/bin:#{ENV['PATH']}" })
+      assert status.success?, err
+      assert_empty err
+      assert_equal "// #{bookmarklet}\n#{src}", out.force_encoding('UTF-8')
+      assert_equal bookmarklet, File.read(File.join(dir, 'clipboard'))
+    end
+  end
+
   def test_toggle_quote_style
     assert_equal %q{'it\'s "x"'},   toggle(%q{"it's \"x\""})
     assert_equal %q{`it's \`y\``},  toggle(%q{'it\'s `y`'})

@@ -5,38 +5,33 @@
 	<key>beforeRunningCommand</key>
 	<string>nop</string>
 	<key>command</key>
-	<string>#!/usr/bin/env perl
+	<string>#!/usr/bin/env tmruby -w
 #
 # Written by John Gruber, taken with permission from:
 # http://daringfireball.net/2007/03/javascript_bookmarklet_builder
+# (ported from Perl)
 
-use strict;
-use warnings;
-use URI::Escape qw(uri_escape_utf8);
-use open  IO  =&gt; ":utf8",       # UTF8 by default
-          ":std";               # Apply to STDIN/STDOUT/STDERR
-
-my $src = do { local $/; &lt;&gt; };
+src = $stdin.binmode.read
 
 # Zap the first line if there's already a bookmarklet comment:
-$src =~ s{^// ?javascript:.+\n}{};
-my $bookmarklet = $src;
+src = src.sub(%r{\A// ?javascript:.+\n}, '')
+bookmarklet = src
 
-$bookmarklet =~ s{^\s*//.+\n}{}gm;  # Kill comments.
-$bookmarklet =~ s{\t}{ }gm;         # Tabs to spaces
-$bookmarklet =~ s{ +}{ }gm;         # Space runs to one space
-$bookmarklet =~ s{^\s+}{}gm;        # Kill line-leading whitespace
-$bookmarklet =~ s{\s+$}{}gm;        # Kill line-ending whitespace
-$bookmarklet =~ s{\n}{}gm;          # Kill newlines
+bookmarklet = bookmarklet.gsub(%r{^\s*//.+\n}, '') # Kill comments.
+bookmarklet = bookmarklet.gsub("\t", ' ')          # Tabs to spaces
+bookmarklet = bookmarklet.gsub(/ +/, ' ')          # Space runs to one space
+bookmarklet = bookmarklet.gsub(/^\s+/, '')         # Kill line-leading whitespace
+bookmarklet = bookmarklet.gsub(/\s+$/, '')         # Kill line-ending whitespace
+bookmarklet = bookmarklet.gsub("\n", '')           # Kill newlines
 
-# Escape single- and double-quotes, spaces, control chars, unicode:
-$bookmarklet = "javascript:" .
-    uri_escape_utf8($bookmarklet, qq('" \x00-\x1f\x7f-\xff));
+# Escape single- and double-quotes, spaces, control chars, unicode (UTF-8 bytes):
+bookmarklet = 'javascript:' + bookmarklet.gsub(/['" \x00-\x1f\x7f-\xff]/n) { |c| '%%%02X' % c.ord }
 
-print "// $bookmarklet\n" . $src;
+$stdout.binmode
+print "// #{bookmarklet}\n" + src
 
 # Put bookmarklet on clipboard:
-`/bin/echo -n '$bookmarklet' | /usr/bin/pbcopy`;
+IO.popen([ 'pbcopy' ], 'w') { |io| io &lt;&lt; bookmarklet }
 </string>
 	<key>input</key>
 	<string>selection</string>
