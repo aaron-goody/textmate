@@ -4,7 +4,8 @@ require 'tmpdir'
 
 # TextMate bundle: Create HTML / CSS from the document and theme
 # (Support/lib/doctohtml.rb) and Copy as RTF (Support/lib/copy_as_rtf.rb),
-# run the way TextMate runs commands, with fake $DIALOG, $TM_QUERY and pbcopy.
+# run the way TextMate runs commands, with fake $DIALOG, $TM_QUERY and pbcopy;
+# Paste as Gist with a fake gh and open.
 class TestTextMateBundle < Minitest::Test
   BUNDLE = File.join(BundlesTest::DIR, 'TextMate.tmbundle')
 
@@ -28,7 +29,16 @@ class TestTextMateBundle < Minitest::Test
     @theme = File.join(@dir, 'Test.tmTheme')
     File.write(@theme, THEME.to_plist)
     @log = File.join(@dir, 'log')
-    write_script('dialog', "#!/bin/sh\necho \"dialog $1\" >> '#{@log}'\ncase \"$1\" in -a) cat >/dev/null; echo 1;; -t*) cat >/dev/null;; esac\nexit 0\n")
+    write_script('dialog', <<~SH)
+      #!/bin/sh
+      echo "dialog $*" >> '#{@log}'
+      case "$1" in
+        -a) cat >/dev/null; echo 1;;
+        -t*) cat >/dev/null;;
+        alert) printf '<plist version="1.0"><dict><key>buttonClicked</key><integer>%s</integer></dict></plist>' "${ALERT_BUTTON:-0}";;
+      esac
+      exit 0
+    SH
     write_script('tm_query', "#!/bin/sh\ncase \"$2\" in fontName) echo 'Bitstream Vera Sans Mono';; fontSize) echo 13.0;; esac\n")
     write_script('pbcopy', "#!/bin/sh\ncat >> '#{@dir}/clipboard'\n")
   end
@@ -103,29 +113,81 @@ class TestTextMateBundle < Minitest::Test
     assert lines[2].start_with?(%{<span class='linenum'>    3</span> end</span>})
   end
 
-  # Pasting needs the network and a dialog: load the script up to where it
-  # starts working and exercise its helpers.
-  def test_paste_online_helpers
-    code = OSX::PropertyList.load(File.binread(File.join(BUNDLE, 'Commands', 'Paste Selection : Line Online….tmCommand')))['command']
-    code = code[/\A.*?(?=^TextMate\.detach)/m] or flunk 'TextMate.detach not found'
-    code << <<~'RUBY'
-      print strip_leading(strip_leading("  <a>  x</a>\n    y\n", " "), "\t"), '|', find_language_ext, '|'
-      ENV['TM_SCOPE'] = 'text.plain'
-      print find_language_ext
-    RUBY
-    Dir.mkdir(File.join(@dir, 'Contents'))
-    Dir.mkdir(File.join(@dir, 'Contents', 'SharedSupport'))
-    File.symlink(BundlesTest::DIR, File.join(@dir, 'Contents', 'SharedSupport', 'Bundles'))
-    out = run_command_code(code, 'TM_APP_PATH' => @dir, 'TM_SCOPE' => 'source.ruby string.quoted', 'HOME' => @dir)
-    assert_equal "<a>x</a>\ny\n|rb|txt", out
+  # =================
+  # = Paste as Gist =
+  # =================
+
+  PASTE = 'Paste Selection : Document as Gist….tmCommand'
+
+  # The command detaches; wait for the forked process to write +file+.
+  def wait_for (file, timeout: 10)
+    deadline = Time.now + timeout
+    sleep 0.05 until File.exist?(file) || Time.now > deadline
+    assert File.exist?(file), "timed out waiting for #{File.basename(file)}"
+    sleep 0.1
+    File.read(file)
   end
 
-  def run_command_code (code, env)
-    File.write(File.join(@dir, 'paste'), code)
-    out, err, status = Open3.capture3(env.merge('TM_SUPPORT_PATH' => BundleSupportTest::SUPPORT, 'TM_BUNDLE_SUPPORT' => File.join(BUNDLE, 'Support')), RbConfig.ruby, File.join(@dir, 'paste'))
-    assert status.success?, err
-    assert_empty err
-    out
+  def paste_env (extra = {})
+    app = File.join(@dir, 'TextMate.app')
+    unless File.exist?(app)
+      FileUtils.mkdir_p(File.join(app, 'Contents', 'SharedSupport'))
+      File.symlink(BundlesTest::DIR, File.join(app, 'Contents', 'SharedSupport', 'Bundles'))
+    end
+    gh = write_script('gh', <<~SH)
+      #!/bin/sh
+      printf '%s\\n' "$@" > '#{@dir}/gh_args'
+      cat > '#{@dir}/gh_stdin'
+      if [ -n "$GH_FAIL" ]; then echo "$GH_FAIL" >&2; exit 1; fi
+      echo '- Creating gist' >&2
+      echo 'https://gist.github.com/someone/0123abcd'
+    SH
+    write_script('open', "#!/bin/sh\nprintf '%s' \"$1\" > '#{@dir}/opened'\n")
+    { 'TM_GH' => gh, 'TM_APP_PATH' => app, 'HOME' => @dir, 'TM_SCOPE' => 'source.ruby string.quoted' }.merge(extra)
+  end
+
+  def test_paste_secret_gist
+    text = "def f\n  “x”\nend\n"
+    out = run_command(PASTE, text, paste_env('TM_FILENAME' => nil, 'TM_SELECTED_TEXT' => text))
+    assert_empty out
+    assert_equal 'https://gist.github.com/someone/0123abcd', wait_for(File.join(@dir, 'opened'))
+    assert_equal %w[ gist create --filename untitled.rb - ], File.read(File.join(@dir, 'gh_args')).split("\n")
+    assert_equal text, File.read(File.join(@dir, 'gh_stdin'))
+    assert_equal 'https://gist.github.com/someone/0123abcd', File.read(File.join(@dir, 'clipboard'))
+    assert_match(/^dialog alert --alertStyle informational --title Paste Selection as Gist --body Create a GitHub gist named “untitled\.rb”/, File.read(@log))
+  end
+
+  def test_paste_public_gist
+    run_command(PASTE, 'x', paste_env('ALERT_BUTTON' => '1'))
+    wait_for(File.join(@dir, 'opened'))
+    assert_equal %w[ gist create --filename test.rb --public - ], File.read(File.join(@dir, 'gh_args')).split("\n")
+    assert_match(/--title Paste Document as Gist/, File.read(@log))
+  end
+
+  def test_paste_cancelled
+    run_command(PASTE, 'x', paste_env('ALERT_BUTTON' => '2'))
+    wait_for(@log)
+    sleep 0.5
+    refute File.exist?(File.join(@dir, 'gh_args'))
+    refute File.exist?(File.join(@dir, 'opened'))
+  end
+
+  def test_paste_gh_error
+    run_command(PASTE, 'x', paste_env('GH_FAIL' => 'To get started with GitHub CLI, please run:  gh auth login'))
+    deadline = Time.now + 10
+    sleep 0.05 until (File.exist?(@log) && File.read(@log).include?('alertStyle warning')) || Time.now > deadline
+    assert_match(/^dialog alert --alertStyle warning --title Could Not Create Gist --body To get started with GitHub CLI, please run:  gh auth login\n/, File.read(@log))
+    refute File.exist?(File.join(@dir, 'opened'))
+  end
+
+  def test_paste_without_gh
+    code = OSX::PropertyList.load(File.binread(File.join(BUNDLE, 'Commands', PASTE)))['command']
+    script = write_script('command', code)
+    env = paste_env('TM_GH' => File.join(@dir, 'no-gh'), 'TM_SUPPORT_PATH' => BundleSupportTest::SUPPORT, 'TM_BUNDLED_RUBY' => RbConfig.ruby,
+                    'PATH' => "#{BundleSupportTest::SUPPORT}/bin:#{ENV['PATH']}", 'DIALOG' => File.join(@dir, 'dialog'))
+    _, err, status = Open3.capture3(env, script, stdin_data: 'x')
+    assert_equal 206, status.exitstatus
+    assert_match(/\APasting online creates a GitHub gist with the GitHub CLI \(gh\), which was not found\./, err)
   end
 
   def test_copy_as_rtf

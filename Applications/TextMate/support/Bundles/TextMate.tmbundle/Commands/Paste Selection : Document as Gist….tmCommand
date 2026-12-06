@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>beforeRunningCommand</key>
+	<string>nop</string>
+	<key>command</key>
+	<string>#!/usr/bin/env tmruby
+# Paste the selection or document as a GitHub gist using the GitHub CLI
+# (https://cli.github.com) and the account it is logged in to (`gh auth
+# login`), so TextMate stores no credentials. The gist’s URL is copied to
+# the clipboard and opened in the browser.
+require "#{ENV['TM_SUPPORT_PATH']}/lib/textmate"
+require "#{ENV['TM_SUPPORT_PATH']}/lib/tm/detach"
+require "#{ENV['TM_SUPPORT_PATH']}/lib/ui"
+require "#{ENV['TM_SUPPORT_PATH']}/lib/exit_codes"
+require 'open3'
+
+# TM_GH, if set, is the only gh used.
+def find_gh
+  dirs = ENV['PATH'].to_s.split(':') + %w[ /opt/homebrew/bin /usr/local/bin ]
+  candidates = ENV['TM_GH'] ? [ ENV['TM_GH'] ] : dirs.map { |dir| File.join(dir, 'gh') }
+  candidates.find { |path| File.file?(path) &amp;&amp; File.executable?(path) }
+end
+
+def find_language_ext
+  bundle_dirs = [
+    File.expand_path('~/Library/Application Support/TextMate/Bundles'),
+    '/Library/Application Support/TextMate/Bundles',
+    TextMate.app_path + '/Contents/SharedSupport/Bundles'
+  ]
+
+  if scope = ENV['TM_SCOPE'] then
+    scope = scope.split(' ').first
+    bundle_dirs.each do |dir|
+      Dir.glob(dir + '/*.tmbundle/Syntaxes/*.{plist,tmLanguage}') do |filename|
+        plist = OSX::PropertyList.load(File.read(filename)) rescue next
+        return Array(plist['fileTypes']).first || 'txt' if scope == plist['scopeName'].to_s
+      end
+    end
+  end
+
+  'txt'
+end
+
+# Gists highlight by file extension.
+def gist_filename
+  name = ENV['TM_FILENAME'].to_s
+  name.empty? ? "untitled.#{find_language_ext}" : name
+end
+
+def create_gist (gh, text, filename, public_gist)
+  args = [ gh, 'gist', 'create', '--filename', filename ]
+  args &lt;&lt; '--public' if public_gist
+  out, err, status = Open3.capture3(*args, '-', stdin_data: text)
+  url = out[%r{https://\S+}]
+  return url if status.success? &amp;&amp; url
+
+  message = err.strip.empty? ? "gh exited with status #{status.exitstatus}." : err.strip
+  TextMate::UI.alert(:warning, 'Could Not Create Gist', "#{message}\n\nThe GitHub CLI must be logged in to your account: run “gh auth login” in Terminal.", 'OK')
+  nil
+end
+
+gh = find_gh
+TextMate.exit_show_tool_tip "Pasting online creates a GitHub gist with the GitHub CLI (gh), which was not found.\n\nInstall it from https://cli.github.com or with “brew install gh”, then run “gh auth login”." if gh.nil?
+
+text = STDIN.read
+TextMate.exit_show_tool_tip 'Nothing to paste.' if text.strip.empty?
+
+TextMate.detach do
+  filename = gist_filename
+  what = ENV.key?('TM_SELECTED_TEXT') ? 'Selection' : 'Document'
+  choice = TextMate::UI.alert(:informational, "Paste #{what} as Gist",
+    "Create a GitHub gist named “#{filename}” with your GitHub account?\n\nSecret gists are not listed, but anyone with the link can see them.",
+    'Create Secret Gist', 'Create Public Gist', 'Cancel')
+  next if choice.nil? || choice == 'Cancel'
+
+  if url = create_gist(gh, text, filename, choice == 'Create Public Gist')
+    IO.popen([ 'pbcopy' ], 'w') { |io| io &lt;&lt; url }
+    system('open', url)
+  end
+end
+</string>
+	<key>fallbackInput</key>
+	<string>document</string>
+	<key>input</key>
+	<string>selection</string>
+	<key>keyEquivalent</key>
+	<string>^~V</string>
+	<key>name</key>
+	<string>Paste Document / Selection as Gist…</string>
+	<key>outputCaret</key>
+	<string>afterOutput</string>
+	<key>outputFormat</key>
+	<string>text</string>
+	<key>outputLocation</key>
+	<string>discard</string>
+	<key>uuid</key>
+	<string>6E779E48-F146-49BF-B60C-EFDFD1380772</string>
+	<key>version</key>
+	<integer>2</integer>
+</dict>
+</plist>
