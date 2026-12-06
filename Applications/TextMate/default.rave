@@ -32,6 +32,10 @@ target "${dirname}" {
 	copy  @Dialog @Dialog2   "PlugIns"
 	copy  @TextMateQL        "Library/QuickLook"
 
+	# The Ruby that bundle commands run on (TM_BUNDLED_RUBY in Default.tmProperties, Bundle Support’s bin/tmruby).
+	# bin/build_ruby builds it from source; it is rebuilt when that script changes.
+	embed bin/build_ruby     "SharedSupport/Ruby" "bin/ruby"
+
 	sources src/*.{cc,mm}
 	executable "MacOS/${target}"
 	frameworks Cocoa

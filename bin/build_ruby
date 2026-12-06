@@ -1,0 +1,358 @@
+#!/bin/bash
+# Build the Ruby that is embedded in TextMate.app (TM_BUNDLED_RUBY).
+#
+# Usage: build_ruby «dest» «workdir»
+#
+#   «dest»     Receives the install tree (bin/ruby, lib/ruby/…). It is
+#              relocatable, so it can be copied anywhere afterwards.
+#   «workdir»  Downloads, sources and object files. Safe to delete.
+#
+# MACOSX_DEPLOYMENT_TARGET selects the oldest macOS to support (default 11.0).
+#
+# Called by the ‘embed’ rule that bin/rave generates (see
+# Applications/TextMate/default.rave). Nothing is rebuilt when «dest» was
+# already produced by this exact script for the same deployment target, so
+# it is cheap to call again, e.g. after a checkout touched the file.
+#
+# Ruby is built from the release tarball (no autoconf or existing Ruby
+# needed). OpenSSL and libyaml are built from source too and linked
+# statically into their extensions; zlib and libffi come from the macOS SDK.
+# The result must not reference anything outside of itself and the system
+# (in particular not Homebrew), which ‘ninja TextMate/check_ruby’ verifies.
+#
+# To update: change the version and SHA-256 below (from the release
+# announcement of the project in question), then run ‘ninja TextMate’.
+
+set -euo pipefail
+
+RUBY_VERSION=4.0.10
+RUBY_SHA256=b53eef3371fa5d3e3b74340edcd015f06d5d8853968d4e539a5264fce41ed9f1
+RUBY_URL="https://cache.ruby-lang.org/pub/ruby/${RUBY_VERSION%.*}/ruby-${RUBY_VERSION}.tar.gz"
+
+# 3.5 is the current LTS series (supported until April 2030).
+OPENSSL_VERSION=3.5.10
+OPENSSL_SHA256=809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03
+OPENSSL_URL="https://github.com/openssl/openssl/releases/download/openssl-${OPENSSL_VERSION}/openssl-${OPENSSL_VERSION}.tar.gz"
+
+LIBYAML_VERSION=0.2.7
+LIBYAML_SHA256=0c39256b8be0fc689f5c7bfdea1bc9f3fb1fd648468fd3cc6fd375e09ffb6f13
+LIBYAML_URL="https://github.com/yaml/libyaml/releases/download/${LIBYAML_VERSION}/yaml-${LIBYAML_VERSION}.tar.gz"
+
+# Bundled gems that are development tools rather than libraries a bundle
+# command would load. Removed from the install tree to save space.
+PRUNE_GEMS="debug rbs repl_type_completor typeprof"
+
+# Executables kept in bin; the other stubs (irb, rake, bundle, …) are removed.
+KEEP_BIN="ruby gem"
+
+if [ $# -ne 2 ]; then
+	echo >&2 "usage: build_ruby «dest» «workdir»"
+	exit 2
+fi
+
+# Start over with an empty environment so nothing from the developer’s shell
+# (CFLAGS, PKG_CONFIG_PATH, a Ruby version manager, Homebrew’s PATH, …) can
+# leak into the build.
+if [ -z "${BUILD_RUBY_CLEAN_ENV:-}" ]; then
+	exec /usr/bin/env -i \
+		BUILD_RUBY_CLEAN_ENV=1 \
+		HOME="$HOME" \
+		PATH=/usr/bin:/bin:/usr/sbin:/sbin \
+		LC_ALL=C \
+		TMPDIR="${TMPDIR:-/tmp}" \
+		MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-11.0}" \
+		${DEVELOPER_DIR:+DEVELOPER_DIR="$DEVELOPER_DIR"} \
+		/bin/bash "$0" "$@"
+fi
+
+mkdir -p "$1" "$2"
+dest=$(cd "$1" && pwd -P)
+work=$(cd "$2" && pwd -P)
+script=$0
+jobs=$(sysctl -n hw.ncpu)
+
+if [ "$(uname -m)" != arm64 ]; then
+	echo >&2 "build_ruby: only arm64 hosts are supported (this is $(uname -m))."
+	exit 1
+fi
+
+# arm64 Macs start at macOS 11.0; clang silently raises older targets, do
+# the same here so that everything agrees on the value.
+if [ "$(printf '%s\n' 11.0 "$MACOSX_DEPLOYMENT_TARGET" | sort -t. -k1,1n -k2,2n | head -n1)" != 11.0 ]; then
+	MACOSX_DEPLOYMENT_TARGET=11.0
+fi
+export MACOSX_DEPLOYMENT_TARGET
+
+SDKROOT=$(xcrun --sdk macosx --show-sdk-path)
+export SDKROOT
+
+# =========
+# = Cache =
+# =========
+
+key="$(shasum -a 256 < "$script" | cut -d' ' -f1) macOS ${MACOSX_DEPLOYMENT_TARGET}"
+keyfile="$work/build.key"
+
+if [ -x "$dest/bin/ruby" ] && [ "$(cat "$keyfile" 2>/dev/null)" = "$key" ]; then
+	echo "build_ruby: ‘${dest}’ is up to date."
+	exit 0
+fi
+rm -f "$keyfile"
+
+# ===========
+# = Logging =
+# ===========
+
+log="$work/build.log"
+: > "$log"
+exec 3>&2
+
+step () {
+	echo >&3 "build_ruby: $*"
+	echo >> "$log" "===== $* ====="
+}
+
+finished () {
+	status=$?
+	if [ $status -ne 0 ]; then
+		echo >&3 "build_ruby: failed, the last lines of ‘${log}’ are:"
+		tail -n 40 "$log" >&3
+	fi
+	exit $status
+}
+trap finished EXIT
+
+exec >> "$log" 2>&1
+
+# =============
+# = Functions =
+# =============
+
+# fetch «url» «sha256» — download to $work/downloads unless already there, verify, print the path.
+fetch () {
+	local url=$1 sha256=$2 file="$work/downloads/${1##*/}"
+	mkdir -p "$work/downloads"
+	if [ ! -f "$file" ] || [ "$(shasum -a 256 < "$file" | cut -d' ' -f1)" != "$sha256" ]; then
+		echo >&3 "build_ruby: download $url"
+		curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --output "$file~" "$url"
+		local actual
+		actual=$(shasum -a 256 < "$file~" | cut -d' ' -f1)
+		if [ "$actual" != "$sha256" ]; then
+			echo >&3 "build_ruby: checksum mismatch for $url"
+			echo >&3 "  expected $sha256"
+			echo >&3 "  actual   $actual"
+			rm -f "$file~"
+			exit 1
+		fi
+		mv "$file~" "$file"
+	fi
+	printf '%s' "$file"
+}
+
+# unpack «archive» — extract to a fresh $work/src/«name», print the path.
+unpack () {
+	local name=${1##*/}
+	name=${name%.tar.gz}
+	rm -rf "$work/src/$name"
+	mkdir -p "$work/src"
+	tar -xzf "$1" -C "$work/src"
+	printf '%s' "$work/src/$name"
+}
+
+# ====================
+# = Fetch and verify =
+# ====================
+
+step "Ruby ${RUBY_VERSION}, OpenSSL ${OPENSSL_VERSION}, libyaml ${LIBYAML_VERSION} for macOS ${MACOSX_DEPLOYMENT_TARGET} (log: $log)"
+
+ruby_archive=$(fetch "$RUBY_URL" "$RUBY_SHA256")
+openssl_archive=$(fetch "$OPENSSL_URL" "$OPENSSL_SHA256")
+libyaml_archive=$(fetch "$LIBYAML_URL" "$LIBYAML_SHA256")
+
+# Static libraries and headers of the dependencies; only used while building.
+deps="$work/deps"
+rm -rf "$deps"
+
+# ===========
+# = libyaml =
+# ===========
+
+step "Build libyaml"
+src=$(unpack "$libyaml_archive")
+(
+	cd "$src"
+	./configure --prefix="$deps" --disable-shared --enable-static --disable-dependency-tracking
+	make -j"$jobs"
+	make install
+)
+
+# ===========
+# = OpenSSL =
+# ===========
+
+# OPENSSLDIR is where OpenSSL looks for cert.pem, the trusted root
+# certificates. /private/etc/ssl is part of macOS (it serves the system’s
+# LibreSSL) so HTTPS works without shipping our own certificate bundle.
+#
+# OpenSSL also records where to find loadable engines and providers, by
+# default below --prefix, i.e. in the work directory. A shipped binary must
+# not load code from a path that only means something on the build machine,
+# so engines are disabled, the legacy provider is linked into libcrypto
+# instead of being a module (no-module), and the search paths are pointed
+# at /var/empty.
+step "Build OpenSSL"
+src=$(unpack "$openssl_archive")
+(
+	cd "$src"
+	./Configure darwin64-arm64-cc \
+		--prefix="$deps" --libdir=lib --openssldir=/private/etc/ssl \
+		no-shared no-module no-engine no-tests no-docs no-apps no-ssl3 no-ssl3-method no-zlib
+	make -j"$jobs" ENGINESDIR=/var/empty MODULESDIR=/var/empty build_libs
+	make ENGINESDIR=/var/empty MODULESDIR=/var/empty install_dev
+)
+
+# ========
+# = Ruby =
+# ========
+
+# --enable-load-relative   find the standard library relative to the
+#                          executable instead of the configured prefix.
+# --disable-shared         libruby is linked into the executable, so the
+#                          extension bundles only depend on system libraries.
+# --disable-yjit/zjit      they need a Rust toolchain to build and the
+#                          allow-jit entitlement to run under the hardened
+#                          runtime; bundle commands are short-lived scripts.
+# --without-baseruby       never use a Ruby found on this machine.
+#
+# Because of --enable-load-relative the prefix is never used at runtime. It
+# is still recorded (rbconfig.rb), so configure with a fixed dummy prefix
+# and install with DESTDIR=«dest» (load-relative installs omit the prefix).
+step "Configure Ruby"
+src=$(unpack "$ruby_archive")
+rm -rf "$dest"
+(
+	cd "$src"
+	./configure \
+		--prefix=/nonexistent/TextMate/Ruby \
+		--enable-load-relative \
+		--disable-shared \
+		--disable-install-doc \
+		--disable-yjit \
+		--disable-zjit \
+		--disable-dtrace \
+		--without-baseruby \
+		--without-gmp \
+		--with-openssl-dir="$deps" \
+		--with-libyaml-dir="$deps"
+
+	step "Build Ruby"
+	make -j"$jobs"
+
+	step "Install Ruby"
+	make install DESTDIR="$dest"
+)
+
+# =========
+# = Prune =
+# =========
+
+step "Prune install tree"
+ruby="$dest/bin/ruby"
+rubylibdir=$("$ruby" -e 'print RbConfig::CONFIG["rubylibdir"]')
+gemdir=$("$ruby" -e 'print Gem.default_dir')
+
+for file in "$dest"/bin/*; do
+	case " $KEEP_BIN " in
+		*" ${file##*/} "*) ;;
+		*) rm -f "$file" ;;
+	esac
+done
+
+# Headers, the static libruby, pkg-config files and man pages: nothing is
+# compiled against this Ruby.
+rm -rf "$dest/include" "$dest"/lib/libruby*.a "$dest/lib/pkgconfig" "$dest/share"
+
+# The .gem archives the bundled gems were installed from.
+rm -rf "$gemdir/cache"
+
+for gem in $PRUNE_GEMS; do
+	found=0
+	for spec in "$gemdir/specifications/$gem"-[0-9]*.gemspec; do
+		[ -f "$spec" ] || continue
+		found=1
+		name=${spec##*/}
+		name=${name%.gemspec}
+		rm -rf "$spec" "$gemdir/gems/$name" "$gemdir"/extensions/*/*/"$name" "$gemdir/bin/$gem"
+	done
+	if [ $found -eq 0 ]; then
+		echo >&3 "build_ruby: gem ‘${gem}’ in PRUNE_GEMS is not a bundled gem of Ruby ${RUBY_VERSION}"
+		exit 1
+	fi
+done
+
+# Object files and logs left behind by extension builds of bundled gems.
+find "$gemdir" \( -name '*.o' -o -name 'mkmf.log' -o -name 'gem_make.out' -o -name 'Makefile' \) -type f -delete
+
+# Debug symbols: the dSYM bundles of the extensions, and the debug map in
+# each binary that refers to object files in the work directory.
+find "$dest" -name '*.dSYM' -type d -prune -exec rm -rf {} +
+find "$dest" -type f \( -name ruby -o -name '*.bundle' \) -exec strip -S {} +
+
+# ====================
+# = RubyGems policy =
+# ====================
+
+# Loaded by RubyGems on startup; see the comment in the file itself.
+mkdir -p "$rubylibdir/rubygems/defaults"
+cat > "$rubylibdir/rubygems/defaults/operating_system.rb" <<'RUBY'
+# TextMate’s embedded Ruby (written by bin/build_ruby).
+#
+# The app bundle is code signed and must never be written to, and the
+# embedded Ruby should not pick up gems installed for other Rubies. So
+# instead of ~/.gem, gems the user installs for this Ruby go to (and are
+# loaded from) a directory that belongs to TextMate, and installing there
+# is the default.
+class << Gem
+  remove_method :user_dir, :default_user_install # no ‘method redefined’ warnings with -w
+
+  def user_dir
+    File.join(Gem.user_home, 'Library', 'Application Support', 'TextMate', 'Ruby', RbConfig::CONFIG['ruby_version'])
+  end
+
+  def default_user_install
+    true
+  end
+end
+RUBY
+
+# ============
+# = Licenses =
+# ============
+
+mkdir -p "$dest/share/licenses/ruby" "$dest/share/licenses/openssl" "$dest/share/licenses/libyaml"
+cp "$work/src/ruby-${RUBY_VERSION}/COPYING" "$work/src/ruby-${RUBY_VERSION}/BSDL" "$work/src/ruby-${RUBY_VERSION}/LEGAL" "$dest/share/licenses/ruby"
+cp "$work/src/openssl-${OPENSSL_VERSION}/LICENSE.txt" "$dest/share/licenses/openssl"
+cp "$work/src/yaml-${LIBYAML_VERSION}/License" "$dest/share/licenses/libyaml"
+
+# ==========
+# = Verify =
+# ==========
+
+step "Verify"
+"$ruby" -e 'require "openssl"; require "psych"; require "zlib"; require "json"; puts RUBY_DESCRIPTION, OpenSSL::OPENSSL_LIBRARY_VERSION, "libyaml #{Psych::LIBYAML_VERSION}"' >&3
+
+# rbconfig.rb records the configure arguments, which name the work directory.
+archdir=$("$ruby" -e 'print RbConfig::CONFIG["archdir"]')
+sed -i '' "s|$deps|/nonexistent/TextMate/deps|g" "$archdir/rbconfig.rb"
+
+# Nothing may refer to the build location.
+if grep -rlF -e "$work" -e "$dest" "$dest" >&3; then
+	echo >&3 "build_ruby: the files above contain the path of the work or destination directory"
+	exit 1
+fi
+
+# Sources and objects are no longer needed; keep the downloads and the log.
+rm -rf "$work/src" "$deps"
+
+printf '%s' "$key" > "$keyfile"
+step "Done"
