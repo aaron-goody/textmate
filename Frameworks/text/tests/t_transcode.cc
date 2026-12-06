@@ -104,3 +104,13 @@ void test_transcode ()
 		OAK_ASSERT_EQ(transcode.invalid_count(), 3);
 	}
 }
+
+void test_transliterate_many ()
+{
+	// Apple’s libiconv garbles the output when one iconv() call transliterates more than two characters
+	std::string const src = "a…b…c…d…e…f";
+	std::string const dst = "a...b...c...d...e...f";
+	OAK_ASSERT_EQ(convert_batch("UTF-8", "ASCII//TRANSLIT", src), dst);
+	OAK_ASSERT_EQ(convert("UTF-8", "ASCII//TRANSLIT", src), dst);
+	OAK_ASSERT_EQ(convert_batch("UTF-8", "ASCII//TRANSLIT", "Æblegrød…\n"), "AEblegrod...\n");
+}

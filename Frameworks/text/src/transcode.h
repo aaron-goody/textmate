@@ -31,6 +31,12 @@ namespace text
 				}
 			}
 
+			// Apple’s libiconv (seen on macOS 27.0) produces garbage when a single iconv() call
+			// has to transliterate more than two characters, e.g. UTF-8 → ASCII//TRANSLIT turns
+			// “a…b…c…d” into “a...b...c& d”. Feeding it one character per call avoids the problem.
+			std::string const kTranslitOption = "//TRANSLIT";
+			_single_step = std::search(toCharset.begin(), toCharset.end(), kTranslitOption.begin(), kTranslitOption.end(), [](char lhs, char rhs){ return toupper(lhs) == rhs; }) != toCharset.end();
+
 			_handle = iconv_open(toCharset.c_str(), fromCharset.c_str());
 			if(_handle == (iconv_t)-1)
 				perrorf("transcode_t: iconv_open(\"%s\", \"%s\")", toCharset.c_str(), fromCharset.c_str());
@@ -98,7 +104,24 @@ namespace text
 			while(inBufLeft)
 			{
 				size_t rc;
-				if(_partial_sequence.empty())
+				if(_partial_sequence.empty() && _single_step)
+				{
+					// Convert one character per iconv() call by growing the input until something is consumed (see constructor)
+					size_t len = 0, consumed = 0;
+					do {
+
+						char* buf   = inBuf;
+						size_t left = ++len;
+
+						rc = iconv(_handle, &buf, &left, &_dest, &_left);
+						consumed = len - left;
+
+					} while(rc == (size_t)-1 && errno == EINVAL && consumed == 0 && len < inBufLeft);
+
+					inBuf     += consumed;
+					inBufLeft -= consumed;
+				}
+				else if(_partial_sequence.empty())
 				{
 					rc = iconv(_handle, &inBuf, &inBufLeft, &_dest, &_left);
 				}
@@ -185,6 +208,7 @@ namespace text
 
 		iconv_t _handle = (iconv_t)-1;
 		size_t _invalid_count = 0;
+		bool _single_step = false;
 
 		std::string _skip_prefix;
 		size_t _skip_offset = 0;
