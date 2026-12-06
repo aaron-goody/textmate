@@ -56,3 +56,4 @@ Notes for agents working on this TextMate fork. Upstream (`textmate/textmate`) h
 - C++/ObjC++: tabs, tab width 3; `*.h` are ObjC++
 - One logical change per commit; summary line under 70 chars, then the reasoning
 - xib changes: check the diff for unrelated Xcode churn before committing
+- Views are built against the current SDK, so since macOS 14 they don’t clip to their bounds and `drawRect:` can get a dirty rect larger than the view: never fill `aRect` as is, intersect it with `self.bounds` first (a 1pt divider once covered the whole gutter this way).
