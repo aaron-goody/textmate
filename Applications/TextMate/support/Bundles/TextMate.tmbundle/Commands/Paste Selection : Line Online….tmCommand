@@ -5,7 +5,7 @@
 	<key>beforeRunningCommand</key>
 	<string>nop</string>
 	<key>command</key>
-	<string>#!/usr/bin/env ruby18 -rjcode -KU
+	<string>#!/usr/bin/env tmruby
 
 BUNDLE_SUPPORT = ENV['TM_BUNDLE_SUPPORT']
 SUPPORT_PATH = ENV['TM_SUPPORT_PATH']
@@ -17,10 +17,9 @@ require "#{SUPPORT_PATH}/lib/textmate"
 require "#{SUPPORT_PATH}/lib/tm/detach"
 require "#{SUPPORT_PATH}/lib/progress"
 require "#{SUPPORT_PATH}/lib/escape"
-require 'cgi'
+require 'cgi/escape'
 require 'zlib'
 require "yaml"
-require "iconv"
 require "tempfile"
 
 PREFS_FILE = "#{ENV['HOME']}/Library/Preferences/com.macromates.textmate.paste_online.yaml"

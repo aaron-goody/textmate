@@ -1,14 +1,12 @@
-require 'rexml/document'
-
 $: << ENV['TM_SUPPORT_PATH'] + '/lib'
 require "textmate"
-require 'cgi'
+require 'cgi/escape'
 
 class RtfExporter
   
   def initialize
     @styles={}  
-    @colors = ""
+    @colors = +""
     @num_colors=1
   end
   
@@ -65,7 +63,7 @@ class RtfExporter
 
     @font_name = `"$TM_QUERY" --setting fontName`.chomp || 'Menlo-Regular'
     @font_size = (`"$TM_QUERY" --setting fontSize`.chomp || 12).to_s
-    @font_size.sub! /\.\d+$/, ''
+    @font_size.sub!(/\.\d+$/, '')
     @font_size = @font_size.to_i * 2
     
     @font_name = '"' + @font_name + '"' if @font_name.include?(' ') &&
@@ -123,7 +121,7 @@ RTF_DOC
     lines.each do | line |
       line_sans_markup = line.gsub(/<[^>]*>/, '').gsub(/&[^;]+;/i, '.')
       while (index = line_sans_markup.index("\t"))
-        tab = line_sans_markup[0..index].jlength - 1
+        tab = line_sans_markup[0..index].length - 1
         padding = " " * ((tab / width + 1) * width - tab)
         line_sans_markup.sub!("\t", padding)
         line.sub!("\t", padding)
@@ -144,13 +142,13 @@ RTF_DOC
 
     input = strip_leading(input, " ")
 
-    input.gsub! /\\/, "__backslash__"
-    input.gsub! /\\n/, "__newline__"
-    input.gsub! /\n/, "\\\\line\n"
-    input.gsub! /\{/, "\\{" 
-    input.gsub! /\}/, "\\}"
-    input.gsub! /__newline__/, "\\\\\\n"
-    input.gsub! /__backslash__/, "\\\\\\"
+    input.gsub!(/\\/, "__backslash__")
+    input.gsub!(/\\n/, "__newline__")
+    input.gsub!(/\n/, "\\\\line\n")
+    input.gsub!(/\{/, "\\{")
+    input.gsub!(/\}/, "\\}")
+    input.gsub!(/__newline__/, "\\\\\\n")
+    input.gsub!(/__backslash__/, "\\\\\\")
 
     
     @style_stack = []
@@ -158,7 +156,7 @@ RTF_DOC
     # Meat. The poor-man's tokenizer. Fortunately, our input is simple
     # and easy to parse.
     tokens = input.split(/(<[^>]*>)/)
-    code_rtf = ''
+    code_rtf = +''
     tokens.each do |token|
       case token
       when /^<\//
@@ -204,7 +202,7 @@ RTF_DOC
   
   def current_style_as_rtf
     cur = current_style
-    rtf = ''
+    rtf = +''
     rtf << "\\cf#{cur[:color_index]}" if cur[:color_index]
     rtf << "\\b" if cur[:bold]
     rtf << "\\i" if cur[:italic]

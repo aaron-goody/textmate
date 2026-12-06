@@ -15,7 +15,6 @@ module BundlesTest
   # their checks are skipped. Remove a bundle once it passes.
   PENDING = [
     'Git', 'Mercurial', 'PHP', 'Ruby', 'Shell Script', 'SQL', 'Subversion',
-    'TextMate',
   ]
 
   Source = Struct.new(:bundle, :label, :code, :shebang)

@@ -17,7 +17,7 @@ def load_theme
 end
 
 def to_rgba(color)
-	colors = color.scan /^#(..)(..)(..)(..)/
+	colors = color.scan(/^#(..)(..)(..)(..)/)
 	r = colors[0][0].hex
 	g = colors[0][1].hex
 	b = colors[0][2].hex
@@ -26,7 +26,7 @@ def to_rgba(color)
 end
 
 def generate_stylesheet_from_theme(theme_class = nil)
-	theme_class = '' if theme_class == nil
+	theme_class = +'' if theme_class == nil
 	require "#{ENV['TM_SUPPORT_PATH']}/lib/osx/plist"
 
 	unless theme_plist = load_theme
@@ -43,7 +43,7 @@ def generate_stylesheet_from_theme(theme_class = nil)
 
 	font_name = `"$TM_QUERY" --setting fontName`.chomp || 'Menlo-Regular'
 	font_size = (`"$TM_QUERY" --setting fontSize`.chomp || 12).to_s
-	font_size.sub! /\.\d+$/, ''
+	font_size.sub!(/\.\d+$/, '')
 
 	FONT_MAP.each do | font_re, font_alt |
 		if (font_re.match(font_name))
@@ -55,7 +55,7 @@ def generate_stylesheet_from_theme(theme_class = nil)
 	font_name = '"' + font_name + '"' if font_name.include?(' ') &&
 		!font_name.include?('"')
 
-	theme_styles = ''
+	theme_styles = +''
 	body_fg = ''
 	body_bg = ''
 	selection_bg = ''
@@ -74,10 +74,10 @@ def generate_stylesheet_from_theme(theme_class = nil)
 		next unless setting['name'] and setting['scope']
 		theme_styles << "/* " + setting['name'] + " */\n"
 		scope_name = setting['scope']
-		scope_name.gsub! /(^|[ ])-[^ ]+/, '' # strip negated scopes
-		scope_name.gsub! /\./, '_' # change inner '.' to '_'
-		scope_name.gsub! /(^|[ ])/, '\1.'
-		scope_name.gsub! /(^|,\s+)/m, '\1' + pre_selector + ' '
+		scope_name.gsub!(/(^|[ ])-[^ ]+/, '') # strip negated scopes
+		scope_name.gsub!(/\./, '_') # change inner '.' to '_'
+		scope_name.gsub!(/(^|[ ])/, '\1.')
+		scope_name.gsub!(/(^|,\s+)/m, '\1' + pre_selector + ' ')
 		theme_styles << "#{scope_name} {\n"
 		if (color = setting['settings']['foreground'])
 			color = to_rgba(color) if color =~ /#.{8}/
@@ -157,7 +157,7 @@ def detab(str, width)
 	lines.each do | line |
 		line_sans_markup = line.gsub(/<[^>]*>/, '').gsub(/&[^;]+;/i, '.')
 		while (index = line_sans_markup.index("\t"))
-			tab = line_sans_markup[0..index].jlength - 1
+			tab = line_sans_markup[0..index].length - 1
 			padding = " " * ((tab / width + 1) * width - tab)
 			line_sans_markup.sub!("\t", padding)
 			line.sub!("\t", padding)
@@ -182,9 +182,9 @@ def document_to_html(input, opt = {})
 	# Convert tabs to spaces using configured tab width
 	input = detab(input, (ENV['TM_TAB_SIZE'] || '8').to_i)
 
-	html = ''
+	html = +''
 
-	theme_class = ''
+	theme_class = +''
   if opt[:include_css]
 		# If you declare a 'http://...' link as a TM_SOURCE_STYLESHEET
 		# shell variable, that will be used instead of generating a stylesheet
@@ -211,7 +211,7 @@ def document_to_html(input, opt = {})
 	# Meat. The poor-man's tokenizer. Fortunately, our input is simple
 	# and easy to parse.
 	tokens = input.split(/(<[^>]*>)/)
-	code_html = ''
+	code_html = +''
 	tokens.each do |token|
 		case token
 		when /^<\//

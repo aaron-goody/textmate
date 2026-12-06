@@ -5,14 +5,14 @@
 	<key>beforeRunningCommand</key>
 	<string>nop</string>
 	<key>command</key>
-	<string>#!/usr/bin/env ruby18 -rjcode -Ku
+	<string>#!/usr/bin/env tmruby
 
 require "#{ENV['TM_BUNDLE_SUPPORT']}/lib/copy_as_rtf.rb"
 require "#{ENV['TM_SUPPORT_PATH']}/lib/progress.rb"
 
 doc = RtfExporter.new.generate_rtf( STDIN.read )
 `echo "hi" | pbcopy`
-Kernel.open('|pbcopy','w') do |f|
+IO.popen('pbcopy', 'w') do |f|
   f.write(doc)
 end
 print doc
