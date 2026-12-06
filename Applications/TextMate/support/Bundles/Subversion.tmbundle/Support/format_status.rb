@@ -62,7 +62,7 @@ ARGV.each do |arg|
 end
 
 
-StatusColumnNames = ['File', 'Property', 'Lock', 'History', 'Switched', 'Repository Lock']
+StatusColumnNames = ['File', 'Property', 'Working Copy Lock', 'History', 'Switched', 'Repository Lock', 'Tree Conflict']
 
 StatusMap = {	'A' => 'added',
 				'D' => 'deleted',
@@ -79,17 +79,25 @@ StatusMap = {	'A' => 'added',
 				'?' => 'unknown',
 				'I' => 'ignored',
 				'X' => 'external',
+				'S' => 'switched',
+				'K' => 'locked',
+				'O' => 'locked',
+				'T' => 'locked',
+				'~' => 'obstructed',
 				' ' => 'none'}
 
-# this may be more dynamic in the future
-# it also possibly should not be stashed in mup
+# `svn status` prints seven columns (item, properties, working copy lock,
+# history, switched/external, repository lock, tree conflict) and a space
+# before the path; update printed three.
 def status_column_count
-	# update has three columns vs. up to eight for status as of 1.3.x
-	# But, for status, if we assume eight, we might have compatibility
-	# issues with earlier versions which had fewer columns (unless they
-	# had more padding than I recall). The last three columns seem to be
-	# network status-only, so this isn't a big deal for now.
-	$is_status ? 5 : 3
+	$is_status ? 7 : 3
+end
+
+# Only valid status characters: other lines ("Summary of conflicts:", the
+# "      >   local edit, incoming delete" details of a tree conflict) are
+# informational.
+def status_line_pattern
+	$is_status ? /^([ ACDIMRX?!~][ CM][ L][ +][ SX][ KOTB][ C]) (.*)\n/ : /^(...)(?:\s+)(.*)\n/
 end
 
 def status_colspan

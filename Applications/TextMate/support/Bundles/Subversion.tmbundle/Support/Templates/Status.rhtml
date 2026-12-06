@@ -50,22 +50,20 @@ html_header("#{command_name.capitalize} for &ldquo;#{File.basename(display_title
 		<% end %>
 		<th>File</th>
 	</tr>
-	<% match_columns       = '.' * status_column_count %>
-
 	<% stdin_line_count = 1
 	 STDIN.each_line do |line| %>
 		<tr class="<%= stdin_line_count % 2 == 0 ? 'alternate' : '' %>">
 			<%# Check for error first %>
 			<% if not /^svn:/.match( line ).nil? then %>
-				<td><div class="error"><%= line %></div></td>
+				<td><div class="error"><%= CGI.escapeHTML(line) %></div></td>
 			<% else %>
 			
 				<%# Nope, should have good status %>
-				<% match = /^(#{match_columns})(?:\s+)(.*)\n/.match( line ) %>
+				<% match = status_line_pattern.match( line ) %>
 				<% if match.nil? then %>
 				
 					<%# Informational text, not status. colspan=0 doesn't seem to work. Wrong DOCTYPE, maybe? %>
-					<td colspan="<%= status_colspan %>"><div class="info"><%= line %></div></td>
+					<td colspan="<%= status_colspan %>"><div class="info"><%= CGI.escapeHTML(line) %></div></td>
 				<% else %>
 					<%
 					status          = match[1]
@@ -110,7 +108,7 @@ html_header("#{command_name.capitalize} for &ldquo;#{File.basename(display_title
 					<% end %>
 					<%# End action buttons %>
 					
-					<td class="file_col"> <a href="<%= 'txmt://open?url=file://' + (e_url file) %>" class="pathname"><%= shorten_path(file) %></a> </td>
+					<td class="file_col"> <a href="<%= 'txmt://open?url=file://' + (e_url file) %>" class="pathname"><%= CGI.escapeHTML(shorten_path(file)) %></a> </td>
 					
 				<% end %>
 			<% end %>

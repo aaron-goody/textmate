@@ -444,6 +444,31 @@ class TestSubversion < Minitest::Test
     assert_equal [ 'diff', '-r', 'BASE', 'file.txt' ], svn_args
   end
 
+  def test_format_status_seven_columns
+    # svn 1.15: tree conflict with its details line, a repository lock, a summary.
+    svn_status = <<~OUT
+      A  +  C dir/x.txt
+            >   local file edit, incoming file delete or move upon update
+           K  file.txt
+      ?       new <file>.txt
+      Summary of conflicts:
+        Tree conflicts: 1
+    OUT
+    out, err, status = run_script('format_status.rb', '--status', stdin: svn_status, extra: { 'WorkPath' => @work })
+    assert status.success?, err
+    assert_empty err
+    rows = out.scan(%r{<tr class="[^"]*">.*?</tr>}m)
+    assert_equal 6, rows.size
+    assert_match(/title="Tree Conflict Conflict" id="status1">\s*C\s*</, rows[0])
+    assert_includes rows[0], '>dir/x.txt</a>'
+    assert_includes rows[1], '<div class="info">      &gt;   local file edit'
+    assert_match(/title="Repository Lock Locked" id="status3">\s*K\s*</, rows[2])
+    assert_includes rows[2], '>file.txt</a>'
+    assert_includes rows[3], '>new &lt;file&gt;.txt</a>'
+    assert_includes rows[4], '<div class="info">Summary of conflicts:'
+    assert_includes rows[5], '<div class="info">  Tree conflicts: 1'
+  end
+
   def test_commit_helper
     out, err, status = run_script('bin/commit_helper.rb', 'add', '/repo/wc')
     assert status.success?, err
