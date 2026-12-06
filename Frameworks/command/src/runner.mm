@@ -268,8 +268,15 @@ namespace command
 			CFRunLoopRef runLoop = CFRunLoopGetCurrent();
 
 			dispatch_group_notify(_dispatch_group, dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-				shouldWait = false;
-				CFRunLoopStop(runLoop);
+				// Stop the run loop from a block executed by the run loop itself: A CFRunLoopStop()
+				// from another thread is lost when it arrives before our CFRunLoopRun() (re)starts,
+				// which would leave us sleeping forever. Being queued after the completion handler
+				// (see run_command) this also ensures did_exit() has run before we return.
+				CFRunLoopPerformBlock(runLoop, kCFRunLoopDefaultMode, ^{
+					shouldWait = false;
+					CFRunLoopStop(runLoop);
+				});
+				CFRunLoopWakeUp(runLoop);
 			});
 
 			while(shouldWait)
