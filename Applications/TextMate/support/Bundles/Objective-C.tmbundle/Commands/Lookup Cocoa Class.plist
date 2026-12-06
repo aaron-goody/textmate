@@ -6,7 +6,7 @@
 	<string>nop</string>
 	<key>command</key>
 	<string>#!/usr/bin/env tmruby -w
-require "#{ENV['TM_BUNDLE_SUPPORT']}/lib/docset_query.rb"
+require "#{ENV['TM_BUNDLE_SUPPORT']}/lib/documentation.rb"
 
 documentation_for_word
 </string>

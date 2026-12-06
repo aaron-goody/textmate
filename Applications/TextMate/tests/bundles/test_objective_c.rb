@@ -2,6 +2,8 @@ require_relative 'helper'
 require 'tmpdir'
 require 'fileutils'
 require 'zlib'
+require 'json'
+require_relative 'fake_http'
 
 # Runs the Objective-C bundle’s Ruby-based commands the way TextMate does:
 # command text as an executable script, Bundle Support’s bin on PATH,
@@ -235,21 +237,139 @@ class TestObjectiveCBundle < Minitest::Test
   # = Documentation =
   # ==================
 
-  def no_docsets?
-    Dir.glob("{#{%x{xcode-select -print-path 2>/dev/null}.chomp}/Documentation/DocSets,{#{Dir.home},}/Library/Developer/Shared/Documentation/DocSets}/*.docset").empty?
+  # Navigator indexes as served by developer.apple.com/tutorials/data/index/«framework».
+  APPKIT_INDEX = {
+    'interfaceLanguages' => {
+      'swift' => [ { 'title' => 'NSView', 'path' => '/documentation/appkit/nsview', 'type' => 'class' } ],
+      'occ'   => [ { 'title' => 'AppKit', 'path' => '/documentation/appkit', 'type' => 'module', 'children' => [
+        { 'title' => 'Views', 'type' => 'groupMarker' },
+        { 'title' => 'NSView', 'path' => '/documentation/appkit/nsview', 'type' => 'class', 'children' => [
+          { 'title' => '- initWithFrame:', 'path' => '/documentation/appkit/nsview/init(frame:)', 'type' => 'method' },
+          { 'title' => 'View Hierarchy', 'path' => '/documentation/appkit/view-hierarchy', 'type' => 'collection', 'children' => [
+            { 'title' => '- addSubview:', 'path' => '/documentation/appkit/nsview/addsubview(_:)', 'type' => 'method' },
+          ] },
+        ] },
+        { 'title' => 'NSControl', 'path' => '/documentation/appkit/nscontrol', 'type' => 'class', 'children' => [
+          { 'title' => '- initWithFrame:', 'path' => '/documentation/appkit/nscontrol/init(frame:)', 'type' => 'method' },
+        ] },
+        { 'title' => 'NSRectFill', 'path' => '/documentation/appkit/nsrectfill', 'type' => 'func' },
+      ] } ],
+    },
+  }
+  FOUNDATION_INDEX = { 'interfaceLanguages' => { 'occ' => [ { 'title' => 'Foundation', 'path' => '/documentation/foundation', 'type' => 'module', 'children' => [
+    { 'title' => 'NSString', 'path' => '/documentation/foundation/nsstring', 'type' => 'class' },
+  ] } ] } }
+
+  def start_docs_server (status: 200)
+    @docs = FakeHTTPServer.new do |req|
+      index = { '/tutorials/data/index/appkit' => APPKIT_INDEX, '/tutorials/data/index/foundation' => FOUNDATION_INDEX }[req.path]
+      if status != 200 then [ status, {}, 'error' ]
+      elsif index      then [ 200, { 'Content-Type' => 'application/json' }, JSON.generate(index) ]
+      else                  [ 404, {}, 'not found' ]
+      end
+    end
   end
 
-  def test_documentation_for_selector_without_docsets
-    skip 'Xcode documentation sets are installed' unless no_docsets?
-    _, err, status = run_command('Documentation for Selector.tmCommand', stdin: '[foo setObject:x forKey:y]')
-    assert_equal 206, status.exitstatus
-    assert_match(/\ACannot find documentation for: setObject:forKey:\n\nCocoa documentation lookup needs Xcode documentation sets/, err)
+  def docs_env (extra = {})
+    write_dialog
+    { 'TM_APPLE_DOCUMENTATION_URL' => @docs.url, 'DIALOG' => File.join(@bin, 'dialog'), 'TM_SUPPORT_PATH' => BundleSupportTest::SUPPORT }.merge(extra)
+  end
+
+  # $DIALOG menu picks item MENU_CHOICE (none if unset) and logs the menu.
+  def write_dialog
+    File.write(File.join(@bin, 'dialog'), <<~SH)
+      #!/bin/sh
+      [ "$1" = menu ] && printf '%s' "$3" > '#{@dir}/menu'
+      [ -n "$MENU_CHOICE" ] && printf '<plist version="1.0"><dict><key>url</key><string>%s</string></dict></plist>' "$MENU_CHOICE"
+      exit 0
+    SH
+    File.chmod(0755, File.join(@bin, 'dialog'))
+  end
+
+  def assert_redirect (url, out, status, err)
+    assert_equal 205, status.exitstatus, err
+    assert_empty err
+    assert_equal "<meta http-equiv='Refresh' content='0;URL=#{url}'>", out
+  end
+
+  def docs_requests
+    @docs.requests.map(&:path)
+  end
+
+  def test_documentation_for_word_class
+    start_docs_server
+    out, err, status = run_command('Lookup Cocoa Class.plist', env: docs_env('TM_CURRENT_WORD' => 'NSView'))
+    assert_redirect "#{@docs.url}/documentation/appkit/nsview", out, status, err
+    assert_equal [ '/tutorials/data/index/appkit' ], docs_requests # framework from CocoaClassesWithFramework
+    assert_match(/\ATextMate-Objective-C\//, @docs.requests.first.headers['user-agent'])
+    assert File.exist?(File.join(@dir, 'Library/Caches/com.macromates.TextMate/AppleDocumentation/appkit.tsv'))
+
+    # Cached: no new requests.
+    out, err, status = run_command('Lookup Cocoa Class.plist', env: docs_env('TM_SELECTED_TEXT' => 'NSControl'))
+    assert_redirect "#{@docs.url}/documentation/appkit/nscontrol", out, status, err
+    assert_equal 1, docs_requests.size
+  ensure
+    @docs&.stop
+  end
+
+  def test_documentation_for_word_default_frameworks
+    start_docs_server
+    out, err, status = run_command('Lookup Cocoa Class.plist', env: docs_env('TM_CURRENT_WORD' => 'NSRectFill'))
+    assert_redirect "#{@docs.url}/documentation/appkit/nsrectfill", out, status, err
+    assert_equal [ '/tutorials/data/index/appkit', '/tutorials/data/index/foundation' ], docs_requests.sort
+  ensure
+    @docs&.stop
+  end
+
+  def test_documentation_for_word_not_found_searches
+    start_docs_server
+    out, err, status = run_command('Lookup Cocoa Class.plist', env: docs_env('TM_CURRENT_WORD' => 'NSNoSuchThing'))
+    assert_redirect "#{@docs.url}/search/?q=NSNoSuchThing", out, status, err
+  ensure
+    @docs&.stop
+  end
+
+  def test_documentation_uses_stale_cache_when_offline
+    start_docs_server
+    run_command('Lookup Cocoa Class.plist', env: docs_env('TM_CURRENT_WORD' => 'NSView'))
+    cache = File.join(@dir, 'Library/Caches/com.macromates.TextMate/AppleDocumentation/appkit.tsv')
+    File.utime(Time.now - 30 * 86400, Time.now - 30 * 86400, cache)
+    @docs.stop
+    start_docs_server(status: 503)
+    out, err, status = run_command('Lookup Cocoa Class.plist', env: docs_env('TM_CURRENT_WORD' => 'NSView'))
+    assert_redirect "#{@docs.url}/documentation/appkit/nsview", out, status, err
+    assert_equal [ '/tutorials/data/index/appkit' ], docs_requests
+  ensure
+    @docs&.stop
+  end
+
+  def test_documentation_for_selector
+    start_docs_server
+    out, err, status = run_command('Documentation for Selector.tmCommand', stdin: '[view addSubview:[NSView new]]', env: docs_env)
+    assert_redirect "#{@docs.url}/documentation/appkit/nsview/addsubview(_:)", out, status, err
+  ensure
+    @docs&.stop
+  end
+
+  def test_documentation_for_selector_menu
+    start_docs_server
+    url = "#{@docs.url}/documentation/appkit/nscontrol/init(frame:)"
+    out, err, status = run_command('Documentation for Selector.tmCommand', stdin: '[[NSControl alloc] initWithFrame:r]', env: docs_env('MENU_CHOICE' => url))
+    assert_redirect url, out, status, err
+    titles = OSX::PropertyList.load(File.read(File.join(@dir, 'menu'))).map { |item| item['title'] }
+    assert_equal [ 'NSControl - initWithFrame:', 'NSView - initWithFrame:' ], titles
+
+    _, err, status = run_command('Documentation for Selector.tmCommand', stdin: '[[NSControl alloc] initWithFrame:r]', env: docs_env)
+    assert_equal 200, status.exitstatus, err # menu dismissed
+  ensure
+    @docs&.stop
   end
 
   def test_documentation_for_word_cxx
-    skip 'Xcode documentation sets are installed' unless no_docsets?
-    out, err, status = run_command('Lookup Cocoa Class.plist', env: { 'TM_CURRENT_WORD' => 'accumulate' })
-    assert_equal 205, status.exitstatus, err
-    assert_equal "<meta http-equiv='Refresh' content='0;URL=https://en.cppreference.com/index.php?search=std%3A%3Aaccumulate'>", out
+    start_docs_server
+    out, err, status = run_command('Lookup Cocoa Class.plist', env: docs_env('TM_CURRENT_WORD' => 'accumulate'))
+    assert_redirect 'https://en.cppreference.com/index.php?search=std%3A%3Aaccumulate', out, status, err
+  ensure
+    @docs&.stop
   end
 end
