@@ -40,7 +40,7 @@ class TestMercurial < Minitest::Test
         log)    cat "#{@dir}/log.txt" ;;
         status) printf 'M file.txt\\n? new.txt\\n' ;;
         commit) echo "committed: $*" ;;
-        update) printf 'resolving manifests\\nfile.txt, other.txt\\n' ;;
+        update) printf 'resolving manifests\\ngetting <file>.txt\\n1 files updated, 0 files merged, 0 files removed, 0 files unresolved\\n' ;;
       esac
     SH
     fake('tm_query', "#!/bin/sh\ncase \"$2\" in fontName) echo 'Menlo Regular';; fontSize) echo 13;; esac\n")
@@ -261,8 +261,20 @@ class TestMercurial < Minitest::Test
 
   def test_update
     out, = run_script('hg_update.rb')
-    assert_includes out, '<p><strong>resolving manifests</strong></p>'
-    assert_includes out, '<li> other.txt</li>'
+    assert_includes out, '<p><strong>1 files updated, 0 files merged, 0 files removed, 0 files unresolved</strong></p>'
+    assert_includes out, "<ul>\n<li>resolving manifests</li>\n<li>getting &lt;file&gt;.txt</li>\n</ul>"
+    assert_includes File.read(File.join(@dir, 'hg.log')), "update -v\n"
+
+    # Nothing to do: hg prints only the summary (this used to crash).
+    fake('hg', "#!/bin/sh\necho '0 files updated, 0 files merged, 0 files removed, 0 files unresolved'\n")
+    out, = run_script('hg_update.rb')
+    assert_includes out, '<p><strong>0 files updated, 0 files merged, 0 files removed, 0 files unresolved</strong></p>'
+    refute_includes out, 'class="error"'
+
+    fake('hg', "#!/bin/sh\necho 'abort: uncommitted changes' >&2\nexit 255\n")
+    out, = run_script('hg_update.rb')
+    assert_includes out, '<li>abort: uncommitted changes</li>'
+    assert_includes out, '<div class="error">hg update failed</div>'
   end
 
   def test_diff
