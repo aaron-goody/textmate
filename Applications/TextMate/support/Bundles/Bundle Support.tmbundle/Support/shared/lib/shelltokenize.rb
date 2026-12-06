@@ -4,82 +4,44 @@ require "#{ENV['TM_SUPPORT_PATH']}/private/track_usage.rb"
 #
 class String
 
-	# strscan was not bundled with Ruby 1.6, so we need to roll our own.
-	# This is actually not much more code than the equivalent strscan code,
-	# I believe, but it's more intricate than a strscan version would be.
-	def next_token
-		out_token = ""
-		state = :normal
-		
-		self.slice(@happy_token_offset...self.length).each_byte do |byte|
-			
-			char = byte.chr
-			
-			@happy_token_offset += 1
-			
-			case state
-				when :singlequote
-					if char == '\''
-						state = :normal
-					else
-						out_token += char
-					end
-				when :doublequote
-					if char == '"'
-						state = :normal
-					else
-						out_token += char
-					end
-				when :ignore_next
-					out_token += char
-					state = :normal
-				when :normal
-					state = case char
-						when '\\'
-							:ignore_next
-						when '\''
-							:singlequote
-						when '"'
-							:doublequote
-						when /\s/
-							break
-						else
-							out_token += char
-							:normal
-					end
-			end
-		end
-		
-		out_token
-	end
-	
-	# return a list of tokens.
-	# Token delimiters are double-quotes and whitespace, except for whitespace within double-quotes.
+	# Return a list of tokens. Tokens are separated by whitespace; single
+	# quotes, double quotes and backslash escapes protect whitespace.
 	def tokenize
 		out_tokens = Array.new
-		
-		@happy_token_offset = 0
-		until @happy_token_offset >= (self.length - 1)
-			out_tokens << next_token
+		out_token  = +""
+		state      = :normal
+
+		self.each_char do |char|
+			case state
+				when :singlequote
+					char == '\'' ? state = :normal : out_token << char
+				when :doublequote
+					char == '"' ? state = :normal : out_token << char
+				when :ignore_next
+					out_token << char
+					state = :normal
+				when :normal
+					case char
+						when '\\' then state = :ignore_next
+						when '\''  then state = :singlequote
+						when '"'   then state = :doublequote
+						when /\s/  then out_tokens << out_token; out_token = +""
+						else out_token << char
+					end
+			end
 		end
-		
+		out_tokens << out_token
+
 		out_tokens.reject {|token| token.empty? }
 	end
-	
-	# insert escape sequences where needed
+
+	# insert escape sequences where needed: every ASCII character except
+	# word characters, - + = / and DEL is backslash-escaped; non-ASCII
+	# characters are left alone.
 	def quote_filename_for_shell
-		outname = ""
-		self.each_byte do |byte|	
-			char = byte.chr
-			case char
-				when /[^\w_\-\+=\/\x7F-\xFF]/
-					outname += "\\"
-			end
-			outname += char
-		end
-		outname
+		self.gsub(/[[:ascii:]&&[^-\w+=\/\x7F]]/) { |char| "\\#{char}" }
 	end
-		
+
 end
 
 class Array
