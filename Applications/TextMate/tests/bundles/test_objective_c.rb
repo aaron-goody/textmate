@@ -116,6 +116,32 @@ class TestObjectiveCBundle < Minitest::Test
       stdin: input, env: env.merge('TM_LINE_INDEX' => '20')
   end
 
+  def test_paste_selector
+    File.write(File.join(@dir, 'clipboard'), "- (void)setObject:(id)anObject forKey:(id <NSCopying>)aKey;\nsecond line\n")
+    assert_output 'setObject:forKey:', 'Paste selector.tmCommand'
+    File.write(File.join(@dir, 'clipboard'), "+ (NSString *)stringWithFormat:(NSString *)format, ...\n")
+    assert_output 'stringWithFormat:,...', 'Paste selector.tmCommand'
+    File.write(File.join(@dir, 'clipboard'), "-(BOOL) isEmpty ;")
+    assert_output 'isEmpty', 'Paste selector.tmCommand'
+  end
+
+  # The template fills in ${VARIABLES} from the environment (unset ones are left empty).
+  def test_singleton_template
+    template = File.join(BUNDLE, 'Templates', 'Singleton')
+    code = OSX::PropertyList.load(File.binread(File.join(template, 'info.plist')))['command']
+    new_file = File.join(@dir, 'MyThing.m')
+    vars = { 'TM_NEW_FILE' => new_file, 'TM_NEW_FILE_DIRECTORY' => @dir, 'TM_NEW_FILE_BASENAME' => 'MyThing', 'TM_FULLNAME' => 'Jöhn Doe', 'TM_ORGANIZATION_NAME' => nil, 'TM_SUPPORT_PATH' => BundleSupportTest::SUPPORT }
+    _out, err, status = Open3.capture3(env(vars), '/bin/bash', '-c', code, chdir: template)
+    assert status.success?, err
+    assert_empty err
+    year = Time.now.year.to_s
+    [ [ 'class_in.mm', new_file ], [ 'header_in.h', File.join(@dir, 'MyThing.h') ] ].each do |src, dst|
+      expected = File.read(File.join(template, src)).gsub(/\$\{(\w+)\}/) { { 'TM_NEW_FILE_BASENAME' => 'MyThing', 'TM_FULLNAME' => 'Jöhn Doe', 'TM_YEAR' => year }.fetch($1) { $1 == 'TM_DATE' ? '%DATE%' : '' } }
+      actual = File.read(dst).sub(/\d{4}-\d\d-\d\d/, '%DATE%')
+      assert_equal expected, actual, src
+    end
+  end
+
   def test_paste_implementation
     File.write(File.join(@dir, 'clipboard'), "- (BOOL)isFoo;\n- (void)setBar:(NSString *)bar;\n")
     assert_output "- (BOOL)isFoo;\n- (void)setBar:(NSString*)bar;\n", 'Paste Implementation : Interface.tmCommand',

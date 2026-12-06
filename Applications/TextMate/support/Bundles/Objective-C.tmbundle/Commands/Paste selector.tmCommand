@@ -5,7 +5,7 @@
 	<key>beforeRunningCommand</key>
 	<string>nop</string>
 	<key>command</key>
-	<string>pbpaste|head -n1|perl -pe's/:\(.+?\)\w+\s*/:/g'|perl -pe's/^[-+]\s*\(.+?\)\s*|\s+|;//g'</string>
+	<string>pbpaste|head -n1|"$TM_SUPPORT_PATH/bin/tmruby" -e 'print $stdin.binmode.read.gsub(/:\(.+?\)\w+\s*/, ":").gsub(/^[-+]\s*\(.+?\)\s*|\s+|;/, "")'</string>
 	<key>input</key>
 	<string>none</string>
 	<key>keyEquivalent</key>

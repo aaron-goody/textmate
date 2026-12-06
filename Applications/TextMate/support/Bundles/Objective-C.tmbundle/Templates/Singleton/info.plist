@@ -8,8 +8,8 @@ export TM_DATE=`date +%Y-%m-%d`
 TM_HEADER="$TM_NEW_FILE_DIRECTORY/$TM_NEW_FILE_BASENAME.h"
 
 if [[ ! (-f $TM_NEW_FILE || -f $TM_HEADER) ]]; then
-   perl -pe 's/\$\{([^}]*)\}/$ENV{$1}/g' &lt;class_in.mm &gt;"$TM_NEW_FILE"
-   perl -pe 's/\$\{([^}]*)\}/$ENV{$1}/g' &lt;header_in.h &gt;"$TM_HEADER"
+   "$TM_SUPPORT_PATH/bin/tmruby" -e 'print $stdin.binmode.read.gsub(/\$\{([^}]*)\}/) { ENV[$1].to_s.b }' &lt;class_in.mm &gt;"$TM_NEW_FILE"
+   "$TM_SUPPORT_PATH/bin/tmruby" -e 'print $stdin.binmode.read.gsub(/\$\{([^}]*)\}/) { ENV[$1].to_s.b }' &lt;header_in.h &gt;"$TM_HEADER"
 fi</string>
 	<key>extension</key>
 	<string>mm</string>
