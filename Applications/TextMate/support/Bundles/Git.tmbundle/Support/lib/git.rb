@@ -47,13 +47,13 @@ module SCM
     end
 
     def command_str(*args)
-      str = %{unset DISPLAY && cd "#{path}" && #{e_sh git} #{args.map{ |arg| e_sh(arg) } * ' '}}
+      str = %{unset DISPLAY && cd "#{path}" && #{git} #{args.map{ |arg| e_sh(arg) } * ' '}}
       logger.error(str) if debug_mode
       str
     end
 
     def command_verbose(*args)
-      r = %x{#{command_str(*args)} 2>&1 }
+      r = command_raw(*args)
       puts "<pre>#{command_str(*args)}</pre>"
       puts "Result: <pre>#{r}</pre>"
       r
@@ -67,27 +67,43 @@ module SCM
 
     # Run a command a return it's output unchanged
     def command_raw(*args)
-      %x{#{command_str(*args)} 2>&1 }
+      env, argv, options = command_argv(args)
+      IO.popen(env, argv, **options, &:read)
     end
 
     # Run a command with POPEN
     def popen_command(*args)
-      cmd = command_str(*args)
-      IO.popen("#{cmd} 2>&1", "r")
+      env, argv, options = command_argv(args)
+      IO.popen(env, argv, "r", **options)
+    end
+
+    # Run git with an argument vector (no shell, so arguments need no escaping)
+    # in the working copy, with stderr merged into stdout.
+    def command_argv(args)
+      logger.error(([git_executable] + args).inspect) if debug_mode
+      options = { :err => [:child, :out] }
+      options[:chdir] = path unless path.empty?
+      [{ 'DISPLAY' => nil }, [git_executable, *args.map { |arg| arg.to_s }], options]
+    end
+
+    def git_executable
+      ENV['TM_GIT'] || 'git'
     end
 
     # Return the full working path to "git"
     def git
-      git ||= e_sh(ENV['TM_GIT'] || 'git')
+      e_sh(git_executable)
     end
 
     # The absolute path to working copy
     def path
-      @path ||= %x{
-        cd #{e_sh dir_part(paths.first)}
-        #{git} rev-parse --show-toplevel;
-        cd - > /dev/null;
-      }.chomp
+      @path ||= rev_parse(dir_part(paths.first), "--show-toplevel")
+    end
+
+    def rev_parse(dir, arg)
+      IO.popen([git_executable, "rev-parse", arg], :chdir => dir, &:read).chomp
+    rescue SystemCallError
+      ""
     end
 
     def root
@@ -143,11 +159,7 @@ module SCM
     end
 
     def git_dir(file_or_dir = paths.first)
-      file = %x{
-        cd #{e_sh dir_part(file_or_dir)}
-        #{git} rev-parse --git-dir;
-        cd - > /dev/null;
-      }.chomp
+      file = rev_parse(dir_part(file_or_dir), "--git-dir")
       File.expand_path(file, dir_part(file_or_dir))
     end
 
@@ -175,13 +187,13 @@ module SCM
       params = []
       params << "-#{options[:type]}" if options[:type]
       params << "--exclude-per-directory=.gitignore"
-      params << "--exclude-from=#{e_sh options[:exclude_file]}" if options[:exclude_file]
+      params << "--exclude-from=#{options[:exclude_file]}" if options[:exclude_file]
 
       command("ls-files", *params).split("\n")
     end
 
     def create_tag(name)
-      %x{#{command_str("tag", name)}}
+      command_raw("tag", name)
       true
     end
 
