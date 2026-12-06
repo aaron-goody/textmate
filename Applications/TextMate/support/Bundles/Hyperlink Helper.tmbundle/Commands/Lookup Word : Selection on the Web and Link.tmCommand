@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>beforeRunningCommand</key>
+	<string>nop</string>
+	<key>command</key>
+	<string>#!/usr/bin/env tmruby
+# Link to the first result of a web search, with the page’s title as the
+# link title. DuckDuckGo’s “\” prefix redirects to the first result (Google’s
+# “I’m Feeling Lucky” no longer redirects automated requests).
+require "#{ENV['TM_SUPPORT_PATH']}/lib/escape.rb"
+require "#{ENV['TM_SUPPORT_PATH']}/lib/exit_codes.rb"
+require "#{ENV['TM_BUNDLE_SUPPORT']}/lib/web_lookup.rb"
+require 'erb'
+
+input = STDIN.read
+begin
+  url = WebLookup.first_result(input)
+rescue WebLookup::Error =&gt; e
+  TextMate.exit_show_tool_tip e.message
+end
+TextMate.exit_show_tool_tip "No results found for “#{input.strip}”." if url.nil?
+
+title = WebLookup.page_title(url)
+print ERB.new(ENV['TM_LINK_FORMAT']).result
+</string>
+	<key>fallbackInput</key>
+	<string>word</string>
+	<key>input</key>
+	<string>selection</string>
+	<key>keyEquivalent</key>
+	<string>^@L</string>
+	<key>name</key>
+	<string>Lookup Word / Selection on the Web and Link</string>
+	<key>output</key>
+	<string>insertAsSnippet</string>
+	<key>scope</key>
+	<string>text</string>
+	<key>uuid</key>
+	<string>D2F3BE59-1349-4762-9B17-A6F79A7F81B9</string>
+</dict>
+</plist>

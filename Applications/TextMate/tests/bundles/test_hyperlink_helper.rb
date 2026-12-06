@@ -3,9 +3,9 @@ require_relative 'fake_http'
 require 'json'
 require 'tmpdir'
 
-# The Wikipedia lookups talk to a FakeHTTPServer (TM_WIKIPEDIA_API_URL);
-# Lookup on Google is only compiled by test_ruby_sources.rb; Open RFC/Issue
-# Link call /usr/bin/open, so only their error paths are run here.
+# The lookup commands talk to a FakeHTTPServer (TM_WIKIPEDIA_API_URL,
+# TM_DUCKDUCKGO_URL); Open RFC/Issue Link call /usr/bin/open, so only their
+# error paths are run here.
 class TestHyperlinkHelperBundle < Minitest::Test
   BUNDLE = File.join(BundlesTest::DIR, 'Hyperlink Helper.tmbundle')
   HTML_LINK_FORMAT = '<a href="<%= e_sn url %>"<%= " title=\"\${1:#{e_sn title}}\"" unless title.nil? %>><%= e_sn input %></a>'
@@ -162,5 +162,44 @@ class TestHyperlinkHelperBundle < Minitest::Test
     _, err, status = run_command('Basic Wikipedia', stdin: 'x', env: { 'TM_WIKIPEDIA_API_URL' => "http://127.0.0.1:#{port}/w/api.php" })
     assert_equal 206, status.exitstatus, err
     assert_match(/\ACould not connect to 127\.0\.0\.1: /, err)
+  end
+
+  # Fake DuckDuckGo: «/ddg/?q=\…» redirects to «/page» on the same server, as localhost.
+  def duckduckgo (style, title: 'A <b>Page</b> &amp; Title')
+    lambda do |req|
+      if req.path.start_with?('/ddg/')
+        target = req.query['q'] == '\\nothing' ? nil : "http://localhost:#{req.headers['host'][/\d+\z/]}/page?q=#{URI.encode_www_form_component(req.query['q'])}"
+        case [ style, target.nil? ]
+          in [ _, true ]        then [ 200, {}, '<html><head><title>DuckDuckGo</title></head></html>' ]
+          in [ :location, _ ]   then [ 303, { 'Location' => target }, '' ]
+          in [ :meta, _ ]       then [ 200, {}, "<html><head><meta http-equiv='refresh' content='0; url=/l/?uddg=#{URI.encode_www_form_component(target)}&amp;rut=abc'></head></html>" ]
+        end
+      elsif req.path.start_with?('/page')
+        [ 200, {}, "<html><head>\n<TITLE>\n  #{title.gsub('<b>', '').gsub('</b>', '')}\n</TITLE></head></html>" ]
+      end
+    end
+  end
+
+  def test_web_lookup_and_link
+    [ :location, :meta ].each do |style|
+      out, err, status, requests = lookup('Lookup Word / Selection on the Web and Link', 'ruby lang', &duckduckgo(style))
+      assert status.success?, err
+      assert_empty err
+      assert_match(%r{\A<a href="http://localhost:\d+/page\?q=%5Cruby\+lang" title="\$\{1:A Page & Title\}">ruby lang</a>\z}, out)
+      assert_equal '\\ruby lang', requests.first.query['q']
+      assert_equal 2, requests.size
+    end
+  end
+
+  def test_web_lookup_without_title
+    out, err, status, _ = lookup('Lookup Word / Selection on the Web and Link', 'x', &duckduckgo(:location, title: ''))
+    assert status.success?, err
+    assert_match(%r{\A<a href="http://localhost:\d+/page\?q=%5Cx">x</a>\z}, out)
+  end
+
+  def test_web_lookup_no_results
+    _, err, status, _ = lookup('Lookup Word / Selection on the Web and Link', 'nothing', &duckduckgo(:meta))
+    assert_equal 206, status.exitstatus, err
+    assert_equal 'No results found for “nothing”.', err.chomp
   end
 end
