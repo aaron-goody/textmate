@@ -5,6 +5,9 @@
 # Used by the RunRubyTest rule that bin/rave generates for ‘ruby_tests’.
 require 'rbconfig'
 
+# Tests run bundle Python from the source tree: don't leave __pycache__ there.
+ENV['PYTHONDONTWRITEBYTECODE'] = '1'
+
 failed = ARGV.reject do |file|
   system(RbConfig.ruby, '-w', '-e', 'require "minitest/autorun"; require File.expand_path(ARGV.shift)', file)
 end
