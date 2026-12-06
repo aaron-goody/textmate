@@ -6,7 +6,7 @@
 	<string>if [[ ! -f "$TM_NEW_FILE" ]]; then
    TM_YEAR=`date +%Y` \
    TM_DATE=`date +%Y-%m-%d` \
-   perl -pe 's/\$\{([^}]*)\}/$ENV{$1}/g' \
+   "$TM_SUPPORT_PATH/bin/tmruby" -e 'print $stdin.binmode.read.gsub(/\$\{([^}]*)\}/) { ENV[$1].to_s.b }' \
       &lt; xsl-t_template_in.xsl &gt; "$TM_NEW_FILE"
 fi</string>
 	<key>extension</key>
