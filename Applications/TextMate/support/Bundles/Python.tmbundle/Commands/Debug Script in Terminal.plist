@@ -14,7 +14,7 @@ TP=${TM_TERMINAL:=Terminal}
 TPY=${TM_PYTHON:=python}
 
 iTerm_running () {
-    ruby &lt;&lt;"RUBY"
+    tmruby &lt;&lt;"RUBY"
         all = `ps -U "$USER" -o ucomm`
         split = all.split("\n")
         if split.find { |cmd| 'iTerm' == cmd.strip }
