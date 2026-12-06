@@ -44,6 +44,6 @@ end
 if __FILE__ == $0
   commit_result = Subversion::CommitResult.new(STDIN.read)
   puts "commits: #{commit_result.commits?}"
-  puts "revision: #{commit_result.revision}"
+  puts "files: #{commit_result.files.inspect}"
   puts "out: #{commit_result.out}"
 end

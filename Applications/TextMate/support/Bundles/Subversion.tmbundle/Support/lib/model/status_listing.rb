@@ -114,7 +114,7 @@ module Subversion
 end
 
 if __FILE__ == $0
-  status = Subversion::XmlStatusParser.new(STDIN.read).status
+  status = Subversion::StatusListing::XmlParser.new(STDIN.read).status
   puts "commit_window_code_string: #{status.commit_window_code_string}"
   puts "Files…"
   puts status.paths

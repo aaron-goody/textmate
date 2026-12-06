@@ -50,16 +50,16 @@ module Subversion
   end
 end
 
-if __FILE__ == $0
-  require 'stringio'
-  require 'tempfile'
-  require ENV['TM_SUPPORT_PATH'] + '/lib/tm/process'
+if __FILE__ == $0 # show `svn info --xml` output (stdin) in the default browser
+  require "stringio"
+  require "tempfile"
   $stdout = StringIO.new
   Subversion::Info::HTMLView.new(Subversion::Info::XmlParser.new(STDIN.read).info).render
-  Tempfile.open("tm_svn_info_html.html") do |f|
-    f.write($stdout.string)
+  html, $stdout = $stdout.string, STDOUT
+  Tempfile.create([ "tm_svn_info", ".html" ]) do |f|
+    f.write(html)
     f.flush
-    %x{open -a Safari.app file://#{f.path}}
+    system("open", f.path)
     sleep 1
   end
 end

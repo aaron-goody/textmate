@@ -98,7 +98,7 @@ module Subversion
 end
 
 if __FILE__ == $0
-  log = Subversion::XmlLogParser.new(STDIN.read).log
+  log = Subversion::Log::XmlParser.new(STDIN.read).log
   puts "revisions: #{log.revisions.join(',')}"
   p log
 end

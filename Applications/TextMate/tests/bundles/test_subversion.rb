@@ -445,6 +445,27 @@ class TestSubversion < Minitest::Test
     assert_match(/alert .*FileMerge Failed.*requires Xcode/, File.read(File.join(@dir, 'dialog.log')))
   end
 
+  def test_library_debug_entry_points
+    # The views open their HTML with the default browser (not Safari).
+    fake('open', "#!/bin/sh\ncp \"$1\" \"#{@dir}/opened.html\"\n")
+    out, err, status = run_script('lib/view/info_html.rb', stdin: INFO_XML)
+    assert status.success?, err
+    assert_empty out
+    assert_includes File.read(File.join(@dir, 'opened.html')), '<h3>file.txt (r2)</h3>'
+
+    out, err, status = run_script('lib/view/log_html.rb', 'file.txt')
+    assert status.success?, err
+    assert_includes File.read(File.join(@dir, 'opened.html')), 'Initial “import”'
+
+    { 'log' => [ LOG_XML, /revisions: 1,2/ ], 'status_listing' => [ STATUS_XML, /commit_window_code_string: M:\?:AM\+LK/ ],
+      'commit_result' => [ "Sending        file.txt\nTransmitting file data .\nCommitted revision 8.\n", /files: \["file.txt"\]/ ] }.each do |model, (input, expected)|
+      out, err, status = run_script("lib/model/#{model}.rb", stdin: input)
+      assert status.success?, "#{model}: #{err}"
+      assert_match expected, out
+    end
+    Dir.glob(File.join(SUPPORT, '**', '*.rb')).each { |path| refute_match(/Safari/, File.read(path), path) }
+  end
+
   def test_menu_lists_existing_commands
     info = OSX::PropertyList.load(File.binread(File.join(BUNDLE, 'info.plist')))
     uuids = Dir.glob(File.join(BUNDLE, '{Commands,Snippets,Macros}', '*')).map { |path| OSX::PropertyList.load(File.binread(path))['uuid'] }

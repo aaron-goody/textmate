@@ -111,15 +111,16 @@ module Subversion
   end
 end
 
-if __FILE__ == $0
-  require 'stringio'
-  require 'tempfile'
+if __FILE__ == $0 # show the log of a working copy path in the default browser
+  require "stringio"
+  require "tempfile"
   $stdout = StringIO.new
-  Subversion::Log::HTMLView.new(Subversion::XmlLogParser.new(STDIN.read).log).render
-  Tempfile.open("tm_svn_log_html.html") do |f|
-    f.write($stdout.string)
+  Subversion::Log::HTMLView.new(Dir.pwd, ARGV.first, Subversion.log(ARGV.first, :quiet => true, :verbose => true)).render
+  html, $stdout = $stdout.string, STDOUT
+  Tempfile.create([ "tm_svn_log", ".html" ]) do |f|
+    f.write(html)
     f.flush
-    %x{open -a Safari.app file://#{f.path}}
+    system("open", f.path)
     sleep 1
   end
 end
