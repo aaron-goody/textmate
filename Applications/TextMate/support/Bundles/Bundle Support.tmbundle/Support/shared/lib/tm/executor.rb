@@ -102,6 +102,7 @@ module TextMate
         if options[:create_error_pipe]
           tm_error_fd_read, tm_error_fd_write = ::IO.pipe
           tm_error_fd_read.fcntl(Fcntl::F_SETFD, Fcntl::FD_CLOEXEC)
+          tm_error_fd_write.close_on_exec = false # IO.pipe is close-on-exec since Ruby 2.0; the child writes to it
           ENV['TM_ERROR_FD'] = tm_error_fd_write.to_i.to_s
         end
 
