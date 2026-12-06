@@ -164,7 +164,7 @@ module TextMate
       require "#{ENV['TM_SUPPORT_PATH']}/lib/escape.rb"
       # run interpreter using file and requested arguments
       filepath = e_sh(ENV['TM_FILEPATH'] || '/dev/null')
-      argstr = ''
+      argstr = +''
       vars.each_pair { | k, v | argstr << " " << e_sh(k) << " " << e_sh(v) }
       %x{#{e_sh file} #{filepath}#{argstr}};
     end
@@ -277,7 +277,7 @@ module TextMate
       matches = doc.scan(/#docsize#/i)
       if matches.length
         # baselen is document without any "#docsize#" elements
-        baselen = doc.length - '#docsize#'.length * matches.length
+        baselen = doc.bytesize - '#docsize#'.length * matches.length
         # newlen is document with added docsize values
         newlen = baselen + baselen.to_s.length * matches.length
         # sometimes this adjustment causes the length of the document

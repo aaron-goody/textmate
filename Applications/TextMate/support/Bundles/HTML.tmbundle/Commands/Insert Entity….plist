@@ -5,7 +5,7 @@
 	<key>beforeRunningCommand</key>
 	<string>nop</string>
 	<key>command</key>
-	<string>#!/usr/bin/env ruby18 -w
+	<string>#!/usr/bin/env tmruby -w
 require "#{ENV['TM_SUPPORT_PATH']}/lib/osx/plist"
 require "#{ENV['TM_SUPPORT_PATH']}/lib/escape"
 
@@ -18,7 +18,7 @@ end
 entities.sort! { |lhs, rhs| lhs['display'].downcase &lt;=&gt; rhs['display'].downcase }
 
 plist = { 'entities' =&gt; entities, 'insertAsEntity' =&gt; true }.to_plist
-open('|"$DIALOG" -cm "Insert Entity"', 'w+') do |io|
+IO.popen([ ENV['DIALOG'], '-cm', 'Insert Entity' ], 'r+') do |io|
   io &lt;&lt; plist; io.close_write
 
   res = OSX::PropertyList.load(io.read)['result']

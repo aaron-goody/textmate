@@ -5,8 +5,8 @@
 	<key>beforeRunningCommand</key>
 	<string>nop</string>
 	<key>command</key>
-	<string>#!/usr/bin/env ruby20
-require 'cgi'
+	<string>#!/usr/bin/env tmruby
+require 'cgi/escape'
 print CGI.unescape(STDIN.read)
 </string>
 	<key>fallbackInput</key>

@@ -3,10 +3,10 @@
 <plist version="1.0">
 <dict>
 	<key>command</key>
-	<string>#!/usr/bin/env ruby18  -wKU
+	<string>#!/usr/bin/env tmruby -w
 require "#{ENV['TM_SUPPORT_PATH']}/lib/escape"
 require "shellwords"
-require "cgi"
+require "cgi/escape"
 
 def tag_for_file(file, tab_stop = 0)
     file_path = File.expand_path file

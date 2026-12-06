@@ -5,7 +5,7 @@
 	<key>beforeRunningCommand</key>
 	<string>nop</string>
 	<key>command</key>
-	<string>#!/usr/bin/env ruby20
+	<string>#!/usr/bin/env tmruby
 #
 # This script will expand the current word into: &lt;word&gt;&lt;/word&gt;
 # It will recognize HTML 4.0 tags that need no close tag.
@@ -19,7 +19,7 @@
 # single tags
 single_no_arg = /^(?:br|hr)$/i
 single        = /^(?:area|base|basefont|br|col|embed|frame|hr|img|input|isindex|link|meta|param|source|track|wbr)$/i
-other_tag     = /^[\w\-:_]+$/i
+other_tag     = /^[\w\-:]+$/i
 
 # we are not in HTML mode, so let’s scrap the above hardcoded tag lists
 unless ENV.has_key? 'TM_HTML_EMPTY_TAGS' then
