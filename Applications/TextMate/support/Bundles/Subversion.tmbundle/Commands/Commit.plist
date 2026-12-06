@@ -12,7 +12,7 @@ if [ "$TM_SELECTED_FILES" ]
 then
 	eval tmsvn.rb commit "$TM_SELECTED_FILES" &gt;&amp; /dev/null &amp;
 else
-	tmsvn.rb commit "${TM_PROJECT_DIRECTORY:-TM_DIRECTORY}" &gt;&amp; /dev/null &amp;
+	tmsvn.rb commit "${TM_PROJECT_DIRECTORY:-$TM_DIRECTORY}" &gt;&amp; /dev/null &amp;
 fi</string>
 	<key>input</key>
 	<string>none</string>

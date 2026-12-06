@@ -329,6 +329,53 @@ class TestSubversion < Minitest::Test
     assert_includes out, "StatusMap['?'] = 'unknown'"
   end
 
+  # ---- commands ----------------------------------------------------------
+
+  # Run a command of the bundle with bash, like TextMate does. With
+  # +fake_tmsvn+, Support/bin/tmsvn.rb is replaced by a fake that records its
+  # arguments (commands that run in the background are waited for).
+  def run_command (name, extra: {}, fake_tmsvn: true)
+    path = Dir.glob(File.join(BUNDLE, 'Commands', "#{name}.{plist,tmCommand}")).first or flunk "no command #{name}"
+    item = OSX::PropertyList.load(File.binread(path))
+    File.write(File.join(@dir, 'command'), item['command'])
+    File.chmod(0755, File.join(@dir, 'command'))
+    support = SUPPORT
+    if fake_tmsvn
+      support = File.join(@dir, 'support')
+      FileUtils.mkdir_p(File.join(support, 'bin'))
+      File.write(File.join(support, 'bin', 'tmsvn.rb'), "#!/bin/sh\nfor arg in \"$@\"; do printf '%s\\n' \"$arg\"; done > \"#{@dir}/tmsvn.tmp\"\nmv \"#{@dir}/tmsvn.tmp\" \"#{@dir}/tmsvn.args\"\n")
+      File.chmod(0755, File.join(support, 'bin', 'tmsvn.rb'))
+    end
+    env = env({ 'PATH' => [ @bin, ENV['PATH'] ].join(':'), 'TM_BUNDLE_SUPPORT' => support,
+                'TM_SUPPORT_PATH' => BundleSupportTest::SUPPORT }.merge(extra))
+    out, err, status = Open3.capture3(env, File.join(@dir, 'command'), chdir: @work)
+    [ out, err, status ]
+  end
+
+  def tmsvn_args
+    file = File.join(@dir, 'tmsvn.args')
+    50.times { break if File.exist?(file); sleep 0.1 }
+    File.read(file).split("\n")
+  end
+
+  def test_commands_fall_back_to_the_current_directory
+    # Without a project, commands operate on the file’s directory.
+    [ [ 'Commit', 'commit' ], [ 'Diff With Base', 'diff', '--revision=BASE' ], [ 'Diff With Latest', 'diff', '--revision=HEAD' ],
+      [ 'Diff With Previous', 'diff', '--revision=PREV' ], [ 'Diff With Revision…', 'diff', '--revision=?' ],
+      [ 'Info', 'info' ], [ 'Log XML', 'log' ], [ 'Update to Latest', 'update' ] ].each do |name, *args|
+      FileUtils.rm_f(File.join(@dir, 'tmsvn.args'))
+      _, err, status = run_command(name, extra: { 'TM_PROJECT_DIRECTORY' => nil })
+      assert status.success?, "#{name}: #{err}"
+      assert_equal [ *args, @work ], tmsvn_args.reject { |arg| arg == '--send-to-mate' }, name
+    end
+  end
+
+  def test_commands_use_the_selected_files
+    _, err, status = run_command('Info', extra: { 'TM_SELECTED_FILES' => "'#{@work}/a b.txt' '#{@work}/file.txt'" })
+    assert status.success?, err
+    assert_equal [ 'info', "#{@work}/a b.txt", "#{@work}/file.txt" ], tmsvn_args
+  end
+
   def test_commands_use_tmruby
     BundlesTest.ruby_sources(BUNDLE) # sanity: bundle parses
     Dir.glob(File.join(BUNDLE, 'Commands', '*')).each do |path|

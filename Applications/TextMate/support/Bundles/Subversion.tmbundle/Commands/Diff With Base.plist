@@ -12,7 +12,7 @@ if [ "$TM_SELECTED_FILES" ]
 then
 	eval tmsvn.rb diff --revision=BASE "$TM_SELECTED_FILES"
 else
-	tmsvn.rb diff --revision=BASE "${TM_PROJECT_DIRECTORY:-TM_DIRECTORY}"
+	tmsvn.rb diff --revision=BASE "${TM_PROJECT_DIRECTORY:-$TM_DIRECTORY}"
 fi</string>
 	<key>input</key>
 	<string>none</string>
