@@ -1,0 +1,11 @@
+# cmark-gfm, GitHub’s CommonMark implementation with the GFM extensions (tables,
+# strikethrough, autolinks, task lists, tagfilter). Markdown Preview, the Help
+# commands and the Markdown bundle run it as Bundle Support’s shared/bin/cmark-gfm.
+# See README.md.
+target "${dirname}" {
+	# include/ holds the headers CMake generates upstream (config.h, cmark-gfm_version.h, cmark-gfm_export.h).
+	add FLAGS  "-I${dir}/include -I${dir}/vendor/src -I${dir}/vendor/extensions"
+
+	sources    vendor/src/*.c vendor/extensions/*.c
+	executable "${target}"
+}
