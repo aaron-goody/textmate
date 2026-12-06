@@ -5,7 +5,10 @@
 	<key>beforeRunningCommand</key>
 	<string>nop</string>
 	<key>command</key>
-	<string>say `echo "$TM_SELECTED_TEXT"` &amp;</string>
+	<string># Speak the selection (or the document) in the background. The text goes
+# to say on stdin (via fd 3: a background job's own stdin is /dev/null).
+exec 3&lt;&amp;0
+say -f - &lt;&amp;3 &gt;/dev/null 2&gt;&amp;1 &amp;</string>
 	<key>input</key>
 	<string>selection</string>
 	<key>name</key>

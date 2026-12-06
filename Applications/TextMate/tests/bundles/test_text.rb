@@ -70,6 +70,21 @@ class TestTextBundle < Minitest::Test
     assert_command '', name, '日本語'
   end
 
+  def test_speak
+    # Text that the old `say \`echo …\`` glob-expanded, split and took for options.
+    text = "* -v Bad $HOME `date`\nline 2\n"
+    Dir.mktmpdir do |dir|
+      File.write(File.join(dir, 'say'), "#!/bin/sh\nprintf '%s|' \"$@\" > '#{dir}/say.args'\ncat > '#{dir}/say.in'\nmv '#{dir}/say.in' '#{dir}/said'\n")
+      File.chmod(0755, File.join(dir, 'say'))
+      _, err, status, = run_command('Speak Document / Selection', stdin: text, env: { 'PATH' => "#{dir}:/usr/bin:/bin" })
+      assert status.success?, err
+      assert_empty err
+      50.times { File.exist?(File.join(dir, 'said')) ? break : sleep(0.1) }
+      assert_equal text, File.read(File.join(dir, 'said'))
+      assert_equal '-f|-|', File.read(File.join(dir, 'say.args'))
+    end
+  end
+
   def test_duplicate_line
     # TM_LINE_INDEX is a byte offset; the caret here is after “é”.
     assert_command "ü\nabcé", 'Duplicate Line / Selection', '', exit_code: 203,
