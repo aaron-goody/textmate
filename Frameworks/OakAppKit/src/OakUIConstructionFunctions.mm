@@ -255,7 +255,7 @@ OakRolloverButton* OakCreateCloseButton (NSString* accessibilityLabel)
 	{
 		NSColor* color = value;
 		[color set];
-		NSRectFill(aRect);
+		NSRectFill(NSIntersectionRect(aRect, self.bounds)); // Since the macOS 14 SDK views don’t clip to their bounds and aRect may extend beyond them
 	}
 }
 @end
