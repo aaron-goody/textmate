@@ -68,6 +68,7 @@ module Subversion
       end
 
       def tag_start(name, attributes)
+        @text = "" # an empty element (e.g. <msg></msg>) gets no text event
         case name
         when 'target'
           @target = {'entries' => []}.merge! attributes
@@ -102,7 +103,7 @@ module Subversion
       end
 
       def text(text)
-        @text = text
+        @text = "#{@text}#{text}" # (new string: earlier values are stored)
       end
 
       def status

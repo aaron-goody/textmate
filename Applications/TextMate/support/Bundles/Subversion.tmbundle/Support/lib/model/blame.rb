@@ -23,11 +23,13 @@ module Subversion
       end
 
       def tag_start(name, attributes)
+        @text = "" # an empty element (e.g. <msg></msg>) gets no text event
         case name
         when 'target'
           @path = Path.new(attributes['path'], @logs[attributes['path']])
         when 'entry'
           @line_num = attributes['line-number'].to_i
+          @revision = @author = @date = nil # lines without <commit> (local changes)
         when 'commit'
           @revision = attributes['revision'].to_i
         end
@@ -47,7 +49,7 @@ module Subversion
       end
 
       def text(text)
-        @text = text
+        @text = "#{@text}#{text}" # (new string: earlier values are stored)
       end
 
       def blame

@@ -45,7 +45,7 @@ module Subversion
         <table class="log <%= 'alternate' if ((i + 1) % 2) == 0 %>">
           <% r = e.rev %>
           <tr><th>Revision:</th><td><%= r %></td></tr>
-          <tr><th>Author:</th>  <td><%= e.author %></td></tr>
+          <tr><th>Author:</th>  <td><%= htmlize e.author %></td></tr>
           <tr><th>Date:</th>    <td><%= e.date %></td></tr>
           <tr><th>Changed Files:</th>
             <td>

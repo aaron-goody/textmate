@@ -11,7 +11,7 @@ module Subversion
         <div class="subversion">
           <% entries.each_with_index do |e,i| %>
             <p<%= ' class="alternate"' if ((i + 1) % 2) == 0 %>>
-              <h3><%= e.path %> (r<%= e.revision %>)</h3>
+              <h3><%= htmlize e.path %> (r<%= e.revision %>)</h3>
               <table class="blame">
                 <tr><th>URL in Repository</th></tr>
                 <tr><td style="white-space: normal;"><a href="<%= e.url %>"><%= e.url %></a></td></tr>
@@ -19,7 +19,7 @@ module Subversion
               <h4>Last Changed…</h4>
               <table class="blame">
                 <tr><th>Revision</th><th>Author</th><th>Date</th></tr>
-                <tr><td><%= e.commit.revision %></td><td><%= e.commit.author %></td><td><%= e.commit.date %></td></tr>
+                <tr><td><%= e.commit.revision %></td><td><%= htmlize e.commit.author %></td><td><%= e.commit.date %></td></tr>
               </table>
               <h4>Repository…</h4>
               <table class="blame">

@@ -62,6 +62,7 @@ module Subversion
       end
 
       def tag_start(name, attributes)
+        @tag_text = "" # an empty element (e.g. <msg></msg>) gets no text event
         case name
         when 'logentry'
           @current_entry = Entry.new
@@ -86,7 +87,7 @@ module Subversion
       end
 
       def text(text)
-        @tag_text = text
+        @tag_text = "#{@tag_text}#{text}" # (new string: earlier values are stored)
       end
 
       def log

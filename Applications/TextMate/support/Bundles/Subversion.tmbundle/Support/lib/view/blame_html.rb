@@ -1,4 +1,5 @@
 require 'erb'
+require 'cgi/escape'
 require ENV['TM_SUPPORT_PATH'] + '/lib/web_preview'
 
 module Subversion
@@ -16,7 +17,7 @@ module Subversion
               <th class="codehead">code</th>
             </tr>
             <% lines do |num,line| %>
-            <tr title="<%= path.log.entries[line.revision].msg %>">
+            <tr title="<%= message_for(line) %>">
               <td class="linecol"><%= htmlize num %></td>
               <td class="revcol<%= " current_line" if highlight_line? %>"><%= htmlize line.revision %></td>
               <td class="namecol<%= " current_line" if highlight_line? %>"><%= htmlize line.author %></td>
@@ -54,6 +55,12 @@ module Subversion
           block.call(@num,@line)
           @previous_revision = @line.revision
         end
+      end
+
+      # The commit message of a line’s revision, escaped for an attribute.
+      def message_for(line)
+        entry = path.log && path.log.entries[line.revision]
+        CGI.escapeHTML(entry ? entry.msg.to_s : '')
       end
 
       def highlight_line?

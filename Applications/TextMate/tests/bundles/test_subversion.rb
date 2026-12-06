@@ -187,6 +187,59 @@ class TestSubversion < Minitest::Test
     assert_equal Time.utc(2012, 1, 3, 11), entry.wc_info.text_updated
   end
 
+  # As svn 1.15 writes it: attributes on their own lines, empty messages.
+  def test_log_with_empty_message
+    log = Subversion::Log::XmlParser.new(<<~XML).log
+      <?xml version="1.0" encoding="UTF-8"?>
+      <log>
+      <logentry
+         revision="3">
+      <author>bob</author>
+      <date>2012-01-03T11:00:00.000000Z</date>
+      <paths>
+      <path
+         text-mods="true"
+         kind="file"
+         action="M"
+         prop-mods="false">/trunk/file.txt</path>
+      </paths>
+      <msg></msg>
+      </logentry>
+      <logentry
+         revision="2">
+      <date>2012-01-02T11:00:00.000000Z</date>
+      <msg>Say "hi" &amp; &lt;bye&gt;</msg>
+      </logentry>
+      </log>
+    XML
+    assert_equal '', log.entries[3].msg
+    assert_equal({ '/trunk/file.txt' => 'M' }, log.entries[3].paths)
+    assert_nil log.entries[2].author
+    assert_equal 'Say "hi" & <bye>', log.entries[2].msg
+  end
+
+  def test_blame_view_escapes_messages
+    log = Subversion::Log::XmlParser.new(LOG_XML.sub('Initial “import”', 'Say "hi" &amp; &lt;bye&gt;')).log
+    blame = Subversion::Blame::XmlParser.new(<<~XML, { 'file.txt' => "one\ntwo\n" }, { 'file.txt' => log }).blame
+      <?xml version="1.0" encoding="UTF-8"?>
+      <blame>
+      <target path="file.txt">
+      <entry line-number="1"><commit revision="1"><author>alice</author><date>2012-01-02T10:00:00.000000Z</date></commit></entry>
+      <entry line-number="2"></entry>
+      </target>
+      </blame>
+    XML
+    assert_equal [ nil, nil ], [ blame.paths.first.lines[2].revision, blame.paths.first.lines[2].author ]
+    out, err, status = Open3.capture3(env, RbConfig.ruby, '-e', <<~'RUBY', stdin_data: Marshal.dump(blame))
+      require ENV['TM_BUNDLE_SUPPORT'] + '/lib/subversion'
+      require ENV['TM_BUNDLE_SUPPORT'] + '/lib/view/blame_html'
+      Subversion::Blame::HTMLView.new(Marshal.load(STDIN.read), 1).render
+    RUBY
+    assert status.success?, err
+    assert_includes out, '<tr title="Say &quot;hi&quot; &amp; &lt;bye&gt;">'
+    assert_includes out, '<tr title="">'
+  end
+
   def test_blame
     logs = { 'file.txt' => Subversion::Log::XmlParser.new(LOG_XML).log }
     blame = Subversion::Blame::XmlParser.new(BLAME_XML, { 'file.txt' => "line one\nline two\n" }, logs).blame
