@@ -724,9 +724,13 @@ class GenerateDocumentIcons < Compiler
     names     = File.readlines(file, chomp: true).reject { |line| line.empty? || line.start_with?('#') }.map { |line| line.split("\t", 2).first }
     generator = File.join(File.dirname(file), 'generate_document_icons.swift')
     app_icon  = File.join(File.dirname(file), '..', 'AppIcon', 'AppIcon.icon')
+    # The rule (command) is shared by all configs, the paths go in build variables.
     super.merge(
       out:          names.map { |name| File.join(dir, "#{name}.icns") },
-      command:      "xcrun swift #{generator.shellescape} $in #{app_icon.shellescape} #{dir.shellescape}",
+      script:       generator.shellescape,
+      app_icon:     app_icon.shellescape,
+      outdir:       dir,
+      command:      'xcrun swift $script $in $app_icon $outdir',
       description:  'Document icons ‘${in}’…',
       dependencies: [ generator, *Dir.glob("#{app_icon}/**/*").select { |path| File.file?(path) } ],
     )
