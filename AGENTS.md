@@ -3,7 +3,7 @@
 Notes for agents working on this TextMate fork. Upstream (`textmate/textmate`) has been dormant since 2021; this fork is being modernized.
 
 ## Build
-- Deps: `brew install boost capnp google-sparsehash multimarkdown ninja ragel`; `git submodule update --init --recursive`
+- Deps: `Brewfile` (`brew bundle`; keep it in sync with what the build needs); `git submodule update --init --recursive`. `bin/setup_machine` sets up a whole machine (idempotent: Xcode checks, Brewfile, asdf Ruby, submodules, gh; `--release` adds the keychain secrets).
 - `local.rave` (gitignored) points at Homebrew's headers: `add FLAGS "-I/opt/homebrew/include"`; `./configure` writes it (using `brew --prefix`) if missing. No `-L`: nothing may link with Homebrew's libraries (the app must run without Homebrew; `bin/release` checks). Only headers (boost, sparsehash) and tools (capnp, ragel, multimarkdown, ninja) come from there.
 - Cap'n Proto's runtime (kj + capnp, lite mode: `-DCAPNP_LITE=1` for all targets) is compiled from source in `vendor/capnp` (target `capnp`, required by `plist` and `encoding`); `.capnp` schemas are still compiled by Homebrew's `capnp`, whose version must match the vendored copy (1.5.0; see `vendor/capnp/README.md`), else the generated code fails to compile.
 - `prelude none` in a target drops the precompiled prelude (`Shared/PCH/prelude.*`, force-included everywhere), for third-party code: it defines macros such as `FAR`.

@@ -1,0 +1,208 @@
+#!/bin/bash
+# Set up this Mac to build TextMate and, with --release, to release it.
+#
+# Usage: bin/setup_machine
+#        bin/setup_machine --release [--certificate «file.p12»] [--sparkle-key «file»]
+#
+#   --release                 Also set up what bin/release needs: the Developer
+#                             ID certificate, notarization credentials and the
+#                             Sparkle key, then run ‘bin/release --check’.
+#   --certificate «file.p12»  Import the Developer ID Application certificate
+#                             with its private key (exported from Keychain Access,
+#                             asks for the file’s password). Only needed when the
+#                             keychain has no Developer ID Application identity.
+#   --sparkle-key «file»      Import the Sparkle private key (exported with
+#                             ‘generate_keys -x’). Only needed when the keychain
+#                             has no Sparkle key.
+#
+# Idempotent: every step checks first and only does what is missing, so run it
+# again after fixing whatever it stops at. Steps that need a person (installing
+# Xcode or Homebrew, sudo, logging in to GitHub) are printed, not run.
+#
+# Build: Xcode (selected, license accepted), Homebrew and the Brewfile, Ruby
+# from .tool-versions (asdf), the git submodules, GitHub CLI login.
+# Release: the three keychain items listed above. Then see RELEASING.md for
+# the self-hosted runner (bin/setup_runner).
+
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+release= certificate= sparkle_key=
+while [ $# -gt 0 ]; do
+	case "$1" in
+		--release)     release=1 ;;
+		--certificate) certificate=$2; release=1; shift ;;
+		--sparkle-key) sparkle_key=$2; release=1; shift ;;
+		-h|--help)     sed -n '2,/^$/s/^# \{0,1\}//p' "$0"; exit 0 ;;
+		*)             echo >&2 "setup_machine: unknown option ‘$1’ (see --help)"; exit 2 ;;
+	esac
+	shift
+done
+
+step() { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
+ok()   { echo "  ✓ $*"; }
+stop() {
+	echo "  ✗ $1"
+	shift
+	local line; for line in "$@"; do echo "    $line"; done
+	echo
+	echo "Then run bin/setup_machine${release:+ --release} again."
+	exit 1
+}
+
+# ==========
+# = System =
+# ==========
+
+step "System"
+
+[ "$(uname -m)" = arm64 ] || stop "TextMate builds on Apple silicon only"
+ok "Apple silicon, macOS $(sw_vers -productVersion)"
+
+developer_dir=$(xcode-select -p 2>/dev/null || true)
+if [[ "$developer_dir" != *.app/Contents/Developer ]]; then
+	if [ -d /Applications/Xcode.app ]; then
+		stop "The command line tools are selected instead of Xcode (${developer_dir:-none})" "sudo xcode-select -s /Applications/Xcode.app"
+	fi
+	stop "Xcode is not installed (the command line tools are not enough: actool, ictool)" "Install Xcode 26 or later from the App Store or developer.apple.com/download, open it once."
+fi
+xcrun --find ictool >/dev/null 2>&1 || stop "This Xcode has no ictool (Icon Composer): Xcode 26 or later is needed"
+xcodebuild -license check >/dev/null 2>&1 || stop "The Xcode license is not accepted" "sudo xcodebuild -license accept"
+xcodebuild -checkFirstLaunchStatus >/dev/null 2>&1 || stop "Xcode has not finished its first launch setup" "xcodebuild -runFirstLaunch"
+ok "$(xcodebuild -version | head -n1) (${developer_dir})"
+
+# ============
+# = Homebrew =
+# ============
+
+step "Homebrew packages (Brewfile)"
+
+if ! command -v brew >/dev/null; then
+	[ -x /opt/homebrew/bin/brew ] && stop "Homebrew is installed but not on PATH" "Add to ~/.zprofile: eval \"\$(/opt/homebrew/bin/brew shellenv)\"" "and open a new terminal."
+	stop "Homebrew is not installed" "See https://brew.sh, then add its shellenv line to ~/.zprofile as it says."
+fi
+
+if brew bundle check --file=Brewfile --no-upgrade >/dev/null 2>&1; then
+	ok "All installed"
+else
+	# --no-upgrade: capnp has to stay at the vendored version (below).
+	brew bundle install --file=Brewfile --no-upgrade
+	ok "Installed"
+fi
+
+vendored=$(sed -nE 's/.*Cap’n Proto\]\([^)]*\) ([0-9.]+)$/\1/p' vendor/capnp/README.md | head -n1)
+installed=$(capnp --version | awk '{ print $NF }')
+[ "$installed" = "$vendored" ] || stop "capnp is $installed, but vendor/capnp is $vendored: the generated code would not compile" "See vendor/capnp/README.md: update the vendored copy to $installed (preferred) or install capnp $vendored."
+ok "capnp $installed matches vendor/capnp"
+
+# ========
+# = Ruby =
+# ========
+
+step "Ruby ($(cat .tool-versions))"
+
+grep -qx ruby <<< "$(asdf plugin list 2>/dev/null)" || asdf plugin add ruby
+asdf install
+shims="${ASDF_DATA_DIR:-$HOME/.asdf}/shims"
+[ "$(command -v ruby)" = "$shims/ruby" ] || stop "asdf’s shims are not on PATH (ruby is $(command -v ruby || echo missing))" "Add to ~/.zprofile, after Homebrew’s line: export PATH=\"\${ASDF_DATA_DIR:-\$HOME/.asdf}/shims:\$PATH\"" "and open a new terminal."
+ok "$(ruby -v)"
+
+# ==========
+# = Source =
+# ==========
+
+step "Source"
+
+git submodule update --init --recursive
+ok "Submodules checked out"
+
+if [ -e local.rave ]; then
+	grep -q -- '-L' local.rave && echo "  ! local.rave has linker flags (-L…): remove them, nothing may link with Homebrew’s libraries"
+	ok "local.rave exists"
+else
+	ok "local.rave is written by ./configure"
+fi
+
+# ==========
+# = GitHub =
+# ==========
+
+step "GitHub"
+
+gh auth status >/dev/null 2>&1 || stop "The GitHub CLI is not logged in (needed for releases and runners)" "gh auth login"
+ok "Logged in as $(gh api user -q .login)"
+
+if [ -z "$release" ]; then
+	echo
+	echo "This machine can build TextMate: ./configure && ninja TextMate"
+	exit 0
+fi
+
+# ======================
+# = Release: keychain =
+# ======================
+
+notary_profile=${TM_NOTARY_PROFILE:-textmate-notary}
+sparkle_account=${TM_SPARKLE_ACCOUNT:-ed25519}
+builddir=${TM_RELEASE_BUILDDIR:-$HOME/build/textmate-release}
+sparkle_tools="$builddir/_Embed/build_sparkle.work/bin"
+
+step "Developer ID certificate"
+
+identities() { security find-identity -v -p codesigning | sed -nE 's/^ *[0-9]+\) [0-9A-F]+ "(Developer ID Application: .*)"$/\1/p' | sort -u; }
+
+if [ -n "$(identities)" ]; then
+	ok "$(identities | head -n1)"
+	[ -z "$certificate" ] || echo "    (already in the keychain, ‘${certificate}’ not imported)"
+elif [ -n "$certificate" ]; then
+	[ -f "$certificate" ] || stop "No such file: $certificate"
+	read -rsp "  Password of ${certificate##*/}: " password; echo
+	# -T: codesign may use the key without asking.
+	security import "$certificate" -k "$HOME/Library/Keychains/login.keychain-db" -f pkcs12 -P "$password" -T /usr/bin/codesign
+	unset password
+	[ -n "$(identities)" ] || stop "Imported, but there is still no valid Developer ID Application identity (is the file the certificate with its private key?)"
+	ok "Imported $(identities | head -n1)"
+else
+	stop "No Developer ID Application certificate in the keychain" \
+		"From a backup: bin/setup_machine --release --certificate «file.p12»" \
+		"Or create one: RELEASING.md, “Developer ID certificate”."
+fi
+
+step "Notarization credentials"
+
+if xcrun notarytool history --keychain-profile "$notary_profile" >/dev/null 2>&1; then
+	ok "Keychain profile ‘${notary_profile}’"
+else
+	team=$(identities | head -n1 | sed -nE 's/.*\(([A-Z0-9]{10})\)$/\1/p')
+	echo "  Storing keychain profile ‘${notary_profile}’. Needs an app-specific password:"
+	echo "  account.apple.com → Sign-In and Security → App-Specific Passwords (a new one is fine)."
+	xcrun notarytool store-credentials "$notary_profile" ${team:+--team-id "$team"}
+	xcrun notarytool history --keychain-profile "$notary_profile" >/dev/null 2>&1 || stop "notarytool cannot use the profile ‘${notary_profile}’"
+	ok "Keychain profile ‘${notary_profile}’"
+fi
+
+step "Sparkle key"
+
+bin/build_sparkle "$builddir/_Embed/build_sparkle" "$builddir/_Embed/build_sparkle.work" >/dev/null
+expected=$(sed -nE 's/^[[:space:]]*set SPARKLE_PUBLIC_KEY[[:space:]]+"(.*)"$/\1/p' Applications/TextMate/default.rave)
+current=$("$sparkle_tools/generate_keys" --account "$sparkle_account" -p 2>/dev/null || true)
+
+if [ -n "$current" ]; then
+	[ "$current" = "$expected" ] || stop "The keychain has a different Sparkle key ($current) than the app expects ($expected)" \
+		"Delete it (Keychain Access → login → Passwords: “Private key for signing Sparkle updates”) and import the right one with --sparkle-key."
+	ok "Matches SPARKLE_PUBLIC_KEY"
+	[ -z "$sparkle_key" ] || echo "    (already in the keychain, ‘${sparkle_key}’ not imported)"
+elif [ -n "$sparkle_key" ]; then
+	[ -f "$sparkle_key" ] || stop "No such file: $sparkle_key"
+	"$sparkle_tools/generate_keys" --account "$sparkle_account" -f "$sparkle_key"
+	current=$("$sparkle_tools/generate_keys" --account "$sparkle_account" -p)
+	[ "$current" = "$expected" ] || stop "Imported, but its public key ($current) is not SPARKLE_PUBLIC_KEY ($expected): wrong file?"
+	ok "Imported, matches SPARKLE_PUBLIC_KEY"
+else
+	stop "No Sparkle key in the keychain" "From a backup: bin/setup_machine --release --sparkle-key «file»" \
+		"Never generate a new one for an existing app: installed copies only accept updates signed with the original key."
+fi
+
+step "bin/release --check"
+bin/release --check

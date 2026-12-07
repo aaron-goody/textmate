@@ -46,19 +46,16 @@ To build TextMate, you need:
  * [ragel][]            — state machine compiler
  * [sparsehash][]       — a cache friendly `hash_map`
 
-Install the libraries and tools with [Homebrew][]:
-
-```sh
-brew install boost capnp google-sparsehash multimarkdown ninja ragel
-```
-
-Then clone the repository including its submodules and build:
+Clone the repository including its submodules, install the libraries and tools with [Homebrew][] (they are listed in `Brewfile`), and build:
 
 ```sh
 git clone --recursive https://github.com/aaron-goody/textmate.git
 cd textmate
+brew bundle
 ./configure && ninja TextMate/run
 ```
+
+Or let `bin/setup_machine` do the setup: it checks Xcode, installs the `Brewfile`, Ruby (with asdf) and the submodules, and says what else is missing.
 
 The `./configure` script checks that all dependencies can be found, writes `local.rave` with the path to Homebrew’s headers (only headers and build tools come from Homebrew, the app does not link with its libraries), and then calls `bin/rave` to bootstrap a `build.ninja` file with default config set to `release` and default target set to `TextMate`.
 
