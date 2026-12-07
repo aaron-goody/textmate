@@ -7,6 +7,12 @@ target "${dirname}" {
 	set     TEXTMATE_CHANGES "${dir}/about/Changes.md"
 	capture TEXTMATE_VERSION "bin/app_version"
 
+	# Sparkle (software update): the appcast that bin/release attaches to every
+	# GitHub release, and the public half of the EdDSA key it signs updates with.
+	# Without a key, the app runs but does not update itself.
+	set SPARKLE_FEED_URL   "https://github.com/aaron-goody/textmate/releases/latest/download/appcast.xml"
+	set SPARKLE_PUBLIC_KEY ""
+
 	config "debug" {
 		add PLIST_FLAGS "-d'CS_GET_TASK_ALLOW=true'"
 	}
@@ -18,6 +24,7 @@ target "${dirname}" {
 	expand CS_ENTITLEMENTS "${dir}/Entitlements.plist"
 
 	add PLIST_FLAGS "-dAPP_VERSION='${TEXTMATE_VERSION}'"
+	add PLIST_FLAGS "-dSPARKLE_FEED_URL='${SPARKLE_FEED_URL}' -dSPARKLE_PUBLIC_KEY='${SPARKLE_PUBLIC_KEY}'"
 	add MD_FLAGS    "-h'${HTML_HEADER}' -f'${HTML_FOOTER}'"
 	add CS_FLAGS    "--entitlements '${CS_ENTITLEMENTS}'"
 
@@ -37,6 +44,10 @@ target "${dirname}" {
 	# The Ruby that bundle commands run on (TM_BUNDLED_RUBY in Default.tmProperties, Bundle Support’s bin/tmruby).
 	# bin/build_ruby builds it from source; it is rebuilt when that script changes.
 	embed bin/build_ruby     "SharedSupport/Ruby" "bin/ruby"
+
+	# Sparkle, which updates the app (Frameworks/SoftwareUpdate loads it at runtime).
+	# bin/build_sparkle prepares it from the pinned release; its tools stay in the work dir.
+	embed bin/build_sparkle  "Frameworks" "Sparkle.framework/Versions/B/Sparkle"
 
 	sources src/*.{cc,mm}
 	executable "MacOS/${target}"

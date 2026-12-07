@@ -12,7 +12,7 @@ Notes for agents working on this TextMate fork. Upstream (`textmate/textmate`) h
 - Output goes to `~/build/textmate/{release,debug}/`, not the repo. Clean with `ninja -t clean`.
 - Build targets are declared in `*/default.rave`, not Xcode projects; editing those reruns rave on the next ninja call
 - Never run two `ninja` processes at once in this checkout (e.g. parallel agents): they share `.ninja_log`/`.ninja_deps` and the build dir. Use a separate worktree + `-b` builddir instead.
-- The first `ninja TextMate` also builds the embedded Ruby (about 1–2 minutes, needs network access for the source tarballs); see "Embedded Ruby".
+- The first `ninja TextMate` also builds the embedded Ruby (about 1–2 minutes, needs network access for the source tarballs) and fetches Sparkle; see "Embedded Ruby" and "Software update".
 
 ## Embedded Ruby
 - TextMate.app contains its own Ruby in `Contents/SharedSupport/Ruby` (`bin/ruby`, `lib/ruby/…`, about 38 MB) for bundle commands; `TM_BUNDLED_RUBY` (`Applications/TextMate/resources/Default.tmProperties`) points at it.
@@ -22,6 +22,12 @@ Notes for agents working on this TextMate fork. Upstream (`textmate/textmate`) h
 - Signing: everything gets the hardened runtime. With the ad-hoc identity (`CS_IDENTITY "-"`) `ruby` also gets the `disable-library-validation` entitlement, because ad-hoc signatures have no Team ID and library validation would reject Ruby's own extensions; with a real identity it gets no entitlements. Gems with native extensions that a user compiles are therefore not loadable in a properly signed build — by design, see "No native code" below.
 - Gems: RubyGems is patched via `rubygems/defaults/operating_system.rb` (written by `bin/build_ruby`) to use `~/Library/Application Support/TextMate/Ruby/«abi»` instead of `~/.gem`, and to install there by default, so nothing writes into the signed app bundle.
 - `ninja TextMate/check_ruby` (`bin/check_ruby path/to/TextMate.app`, also part of `ninja test`) verifies all of the above on the built app: linkage (system libraries only), signatures, running from a copy in another location through `tmruby` with a hostile Ruby environment.
+
+## Software update (Sparkle)
+- Sparkle 2 updates the app from GitHub releases. `bin/build_sparkle` (an `embed` like `build_ruby`) takes the official release archive pinned by SHA-256, thins it to arm64, drops XPC services (non-sandboxed app), headers and signatures; `embed_tree` puts it in `Contents/Frameworks` and signs it. Sparkle's CLI tools (`sign_update`, `generate_keys`) stay in `«builddir»/_Embed/build_sparkle.work/bin`. Update: change version + SHA-256 in `bin/build_sparkle` (digest from `gh release view -R sparkle-project/Sparkle --json assets «version»`).
+- `bin/embed_tree` signs loose Mach-O files first, then bundles (`.framework`, `.app`, `.xpc`, …) innermost first, so nested bundles are sealed.
+- Sparkle is not linked: `Frameworks/SoftwareUpdate/src/SoftwareUpdate.mm` loads it with `NSBundle` and talks to `SPUStandardUpdaterController` through protocols declaring the few methods used; never reference Sparkle classes directly (link error). It stays disabled when Info.plist has no `SUFeedURL`/`SUPublicEDKey` (rave variables `SPARKLE_FEED_URL`/`SPARKLE_PUBLIC_KEY` in `Applications/TextMate/default.rave`) or Sparkle cannot load (e.g. macOS 11; Sparkle needs 12).
+- `OakDownloadManager` in the same framework is unrelated: bundle downloads (BundlesManager), still against api.textmate.org with the DSA keys in `TMSigningKeys`.
 
 ## Tests
 - `ninja test` builds and runs every suite; only suites whose binary changed or that last failed are rerun (`.passed` stamp files).

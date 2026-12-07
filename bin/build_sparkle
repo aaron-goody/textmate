@@ -1,0 +1,103 @@
+#!/bin/bash
+# Prepare the Sparkle.framework that is embedded in TextMate.app
+# (Contents/Frameworks), which TextMate uses to update itself.
+#
+# Usage: build_sparkle «dest» «workdir»
+#
+#   «dest»     Receives Sparkle.framework.
+#   «workdir»  Downloads and Sparkle’s command line tools (bin/sign_update,
+#              bin/generate_keys, …), which bin/release uses. Keep it.
+#
+# Called by the ‘embed’ rule that bin/rave generates (see
+# Applications/TextMate/default.rave). Nothing is done when «dest» was
+# already produced by this exact script.
+#
+# This uses the official release archive, pinned by its SHA-256, rather than
+# building Sparkle from source (an Xcode project). The framework is reduced
+# to what a non-sandboxed app needs at runtime: arm64 only, without the XPC
+# services (only needed by sandboxed apps), headers and module map, and its
+# signatures are removed; bin/embed_tree signs it with TextMate’s identity.
+# TextMate loads it at runtime (Frameworks/SoftwareUpdate), it is not linked.
+#
+# To update: change the version and SHA-256 below (the SHA-256 is listed as
+# the ‘digest’ of the asset by ‘gh release view -R sparkle-project/Sparkle
+# --json assets «version»’), run ‘ninja TextMate’, check the release notes for
+# changes to the API used in Frameworks/SoftwareUpdate/src/SoftwareUpdate.mm.
+
+set -euo pipefail
+
+SPARKLE_VERSION=2.10.1
+SPARKLE_SHA256=1a856d2a9edb8e628de88121d7be04cf0e2167f8641650b78fca00b14244cf27
+SPARKLE_URL="https://github.com/sparkle-project/Sparkle/releases/download/${SPARKLE_VERSION}/Sparkle-${SPARKLE_VERSION}.tar.xz"
+
+if [ $# -ne 2 ]; then
+	echo >&2 "usage: build_sparkle «dest» «workdir»"
+	exit 2
+fi
+
+mkdir -p "$1" "$2"
+dest=$(cd "$1" && pwd -P)
+work=$(cd "$2" && pwd -P)
+
+key="$(shasum -a 256 < "$0" | cut -d' ' -f1)"
+keyfile="$work/build.key"
+
+if [ -f "$dest/Sparkle.framework/Versions/B/Sparkle" ] && [ -x "$work/bin/sign_update" ] && [ "$(cat "$keyfile" 2>/dev/null)" = "$key" ]; then
+	echo "build_sparkle: ‘${dest}’ is up to date."
+	exit 0
+fi
+rm -f "$keyfile"
+
+archive="$work/downloads/${SPARKLE_URL##*/}"
+mkdir -p "$work/downloads"
+if [ ! -f "$archive" ] || [ "$(shasum -a 256 < "$archive" | cut -d' ' -f1)" != "$SPARKLE_SHA256" ]; then
+	echo "build_sparkle: download $SPARKLE_URL"
+	curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --output "$archive~" "$SPARKLE_URL"
+	actual=$(shasum -a 256 < "$archive~" | cut -d' ' -f1)
+	if [ "$actual" != "$SPARKLE_SHA256" ]; then
+		echo >&2 "build_sparkle: checksum mismatch for $SPARKLE_URL"
+		echo >&2 "  expected $SPARKLE_SHA256"
+		echo >&2 "  actual   $actual"
+		rm -f "$archive~"
+		exit 1
+	fi
+	mv "$archive~" "$archive"
+fi
+
+src="$work/src"
+rm -rf "$src"
+mkdir -p "$src"
+tar -xJf "$archive" -C "$src"
+
+framework="$src/Sparkle.framework"
+version="$framework/Versions/B"
+
+# Only what a non-sandboxed app uses at runtime.
+rm -rf "$version"/{XPCServices,Headers,PrivateHeaders,Modules} "$framework"/{XPCServices,Headers,PrivateHeaders,Modules}
+find "$framework" -name _CodeSignature -type d -prune -exec rm -rf {} +
+
+# arm64 only (see bin/check_arch). Signatures are invalid afterwards; they are
+# replaced when the framework is embedded.
+while IFS= read -r -d '' file; do
+	if /usr/bin/lipo -archs "$file" >/dev/null 2>&1; then
+		archs=$(/usr/bin/lipo -archs "$file")
+		if [ "$archs" != arm64 ]; then
+			case " $archs " in
+				*" arm64 "*) /usr/bin/lipo "$file" -thin arm64 -output "$file~" && mv "$file~" "$file" ;;
+				*)           echo >&2 "build_sparkle: no arm64 code in ${file#"$src"/}"; exit 1 ;;
+			esac
+		fi
+		/usr/bin/codesign --remove-signature "$file"
+	fi
+done < <(find "$framework" -type f -print0)
+
+rm -rf "$dest/Sparkle.framework"
+/usr/bin/ditto "$framework" "$dest/Sparkle.framework"
+
+# The tools used to sign updates and to manage the signing key.
+rm -rf "$work/bin"
+/usr/bin/ditto "$src/bin" "$work/bin"
+rm -rf "$src"
+
+printf '%s' "$key" > "$keyfile"
+echo "build_sparkle: Sparkle ${SPARKLE_VERSION} in ‘${dest}’"

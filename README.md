@@ -60,7 +60,7 @@ cd textmate
 
 The `./configure` script checks that all dependencies can be found, writes `local.rave` with the path to Homebrew’s headers (only headers and build tools come from Homebrew, the app does not link with its libraries), and then calls `bin/rave` to bootstrap a `build.ninja` file with default config set to `release` and default target set to `TextMate`.
 
-The first build also builds the Ruby that is embedded in TextMate for bundle commands, with OpenSSL and libyaml (see `bin/build_ruby`). It downloads their source, so it needs network access and takes a minute or two longer.
+The first build also builds the Ruby that is embedded in TextMate for bundle commands, with OpenSSL and libyaml (see `bin/build_ruby`), and fetches [Sparkle][] (see `bin/build_sparkle`). It downloads their source, so it needs network access and takes a minute or two longer.
 
 Local builds are signed ad hoc, versioned after the latest tag (e.g. `2.1.0.12` is 12 commits after `v2.1.0`, see `bin/app_version`), and do not update themselves.
 
@@ -113,6 +113,7 @@ TextMate is a trademark of Allan Odgaard.
 [multimarkdown]: https://fletcher.github.io/MultiMarkdown-6/
 [ragel]:         https://www.colm.net/open-source/ragel/
 [capnp]:         https://capnproto.org/
+[Sparkle]:       https://sparkle-project.org/
 [Homebrew]:      https://brew.sh/
 [Xcode]:         https://developer.apple.com/xcode/
 [Ruby]:          https://www.ruby-lang.org/

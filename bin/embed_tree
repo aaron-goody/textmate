@@ -1,7 +1,8 @@
 #!/bin/bash
 # Copy a directory tree into an application bundle and code sign every
-# Mach-O file in it, so that the bundle can be signed (and notarized)
-# afterwards: signing a bundle seals nested code, it does not sign it.
+# Mach-O file and then every bundle (framework, app, …) in it, innermost
+# first, so that the bundle can be signed (and notarized) afterwards:
+# signing a bundle seals nested code, it does not sign it.
 #
 # Usage: embed_tree «source» «dest» «identity» [codesign flags…]
 #
@@ -65,3 +66,14 @@ if [ ${#executables[@]} -gt 0 ]; then
 		sign "$@" "${executables[@]}"
 	fi
 fi
+
+# Bundles last, innermost first: signing a bundle seals its resources and
+# the nested code signed above (and re-signs its main executable).
+bundles=()
+while IFS= read -r line; do
+	bundles+=("${line#* }")
+done < <(find "$dest" -type d \( -name '*.framework' -o -name '*.app' -o -name '*.xpc' -o -name '*.appex' -o -name '*.bundle' -o -name '*.plugin' \) | awk -F/ '{ print NF, $0 }' | sort -rn)
+
+for bundle in ${bundles[@]+"${bundles[@]}"}; do
+	sign "$@" "$bundle"
+done
