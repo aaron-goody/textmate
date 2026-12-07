@@ -85,7 +85,9 @@ Connect API key works as well: `--key «AuthKey.p8» --key-id … --issuer …` 
 ### 4. Sparkle key
 
 Updates are signed with an EdDSA key whose public half is built into the app. Sparkle
-keeps the private key in the login keychain. `bin/release --check` prints the path of
+keeps the private key in the login keychain, as a password item (Keychain Access →
+login → Passwords: “Private key for signing Sparkle updates”, not under Keys); the
+public key is derived from it. `bin/release --check` prints the path of
 Sparkle’s tools, which it prepares in `~/build/textmate-release/_Embed/build_sparkle.work/bin`.
 
 **First machine, once:** create the key and put the public key into the app:
