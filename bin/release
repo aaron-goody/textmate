@@ -28,6 +28,8 @@
 #   TM_RELEASE_REPO      GitHub repository, owner/name (default: from origin).
 
 set -euo pipefail
+# Never pipe into ‘grep -q’: it exits at the first match, the writer then fails
+# with SIGPIPE, and pipefail makes the whole pipeline fail. Use <<< "$(…)".
 cd "$(dirname "$0")/.."
 
 notary_profile=${TM_NOTARY_PROFILE:-textmate-notary}
@@ -86,7 +88,7 @@ preflight () {
 		fi
 		identity=$(printf '%s\n' "$identities" | head -n1)
 	fi
-	if [ -n "$identity" ] && security find-identity -v -p codesigning | grep -qF "\"$identity\""; then
+	if [ -n "$identity" ] && grep -qF "\"$identity\"" <<< "$(security find-identity -v -p codesigning)"; then
 		ok "Signing identity: $identity"
 	else
 		problem "No valid “Developer ID Application” certificate in the keychain" \
@@ -129,7 +131,7 @@ preflight () {
 	elif [ "${GITHUB_ACTIONS:-}" = true ] && [ -n "${GH_TOKEN:-}" ]; then
 		ok "GitHub: workflow token for $repo"
 	elif gh auth status >/dev/null 2>&1; then
-		if gh repo view "$repo" --json viewerPermission -q .viewerPermission 2>/dev/null | grep -qE '^(ADMIN|MAINTAIN|WRITE)$'; then
+		if grep -qE '^(ADMIN|MAINTAIN|WRITE)$' <<< "$(gh repo view "$repo" --json viewerPermission -q .viewerPermission 2>/dev/null)"; then
 			ok "GitHub: can publish releases to $repo"
 		else
 			problem "GitHub: no write access to $repo"
@@ -161,7 +163,7 @@ preflight
 step "Version"
 
 [ -z "$(git status --porcelain --untracked-files=no)" ] || fail "the working copy has uncommitted changes"
-git submodule status --recursive | grep -q '^[+-]' && fail "submodules are not checked out at their recorded commits (git submodule update --init --recursive)"
+grep -q '^[+-]' <<< "$(git submodule status --recursive)" && fail "submodules are not checked out at their recorded commits (git submodule update --init --recursive)"
 
 commit=$(git rev-parse HEAD)
 if [ -n "$publish" ]; then
@@ -224,7 +226,7 @@ bin/check_arch --strict "$app"
 # Nothing may link with libraries outside the app and the system (e.g. Homebrew’s).
 bad=0
 while IFS= read -r -d '' file; do
-	if /usr/bin/file -b "$file" | grep -q '^Mach-O'; then
+	if grep -q '^Mach-O' <<< "$(/usr/bin/file -b "$file")"; then
 		if deps=$(otool -L "$file" | tail -n +2 | awk '{ print $1 }' | grep -vE '^(/System/|/usr/lib/|@rpath/|@executable_path/|@loader_path/)'); then
 			printf '  %s links with:\n%s\n' "${file#"$app"/}" "$(sed 's/^/    /' <<< "$deps")"
 			bad=1
@@ -235,7 +237,7 @@ done < <(find "$app" -type f -perm +111 -print0)
 echo "Linkage: system libraries only"
 
 codesign --verify --deep --strict "$app"
-codesign -dvv "$app" 2>&1 | grep -qF "Authority=$identity" || fail "the app is not signed with ‘${identity}’"
+grep -qF "Authority=$identity" <<< "$(codesign -dvv "$app" 2>&1)" || fail "the app is not signed with ‘${identity}’"
 echo "Signature: $identity"
 
 # =============================
