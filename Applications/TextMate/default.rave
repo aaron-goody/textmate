@@ -11,7 +11,7 @@ target "${dirname}" {
 	# GitHub release, and the public half of the EdDSA key it signs updates with.
 	# Without a key, the app runs but does not update itself.
 	set SPARKLE_FEED_URL   "https://github.com/aaron-goody/textmate/releases/latest/download/appcast.xml"
-	set SPARKLE_PUBLIC_KEY ""
+	set SPARKLE_PUBLIC_KEY "fRN3tB2+iHer0VuU+N3ro4BpN46li67MK5xJvXzvor4="
 
 	config "debug" {
 		add PLIST_FLAGS "-d'CS_GET_TASK_ALLOW=true'"
