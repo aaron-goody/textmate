@@ -62,6 +62,8 @@ The `./configure` script checks that all dependencies can be found, writes `loca
 
 The first build also builds the Ruby that is embedded in TextMate for bundle commands, with OpenSSL and libyaml (see `bin/build_ruby`). It downloads their source, so it needs network access and takes a minute or two longer.
 
+Local builds are signed ad hoc, versioned after the latest tag (e.g. `2.1.0.12` is 12 commits after `v2.1.0`, see `bin/app_version`), and do not update themselves.
+
 ## Building from within TextMate
 
 You should install the [Ninja][NinjaBundle] bundle which can be installed via _Preferences_ → _Bundles_.

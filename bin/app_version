@@ -1,0 +1,24 @@
+#!/bin/sh
+# Prints the version TextMate is built as (CFBundleShortVersionString and
+# CFBundleVersion, which Sparkle compares):
+#
+# - $TEXTMATE_VERSION if set: bin/release sets it to the version it releases.
+# - Otherwise the latest ‘vX.Y.Z’ tag reachable from HEAD, plus the number of
+#   commits since then as a fourth component, e.g. 2.1.0.12 for a development
+#   build 12 commits after v2.1.0, so it sorts between 2.1.0 and 2.1.1.
+
+if [ -n "$TEXTMATE_VERSION" ]; then
+	echo "$TEXTMATE_VERSION"
+	exit
+fi
+
+desc=$(git describe --tags --long --match 'v[0-9]*.[0-9]*.[0-9]*' 2>/dev/null) || { echo "0.0.0"; exit; }
+desc=${desc%-g*}     # v2.1.0-12
+version=${desc%-*}   # v2.1.0
+commits=${desc##*-}  # 12
+version=${version#v}
+
+if [ "$commits" = 0 ]
+	then echo "$version"
+	else echo "$version.$commits"
+fi
