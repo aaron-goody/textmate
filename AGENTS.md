@@ -4,10 +4,11 @@ Notes for agents working on this TextMate fork. Upstream (`textmate/textmate`) h
 
 ## Build
 - Deps: `brew install boost capnp google-sparsehash multimarkdown ninja ragel`; `git submodule update --init --recursive`
-- `local.rave` (gitignored) points at Homebrew's headers: `add FLAGS "-I/opt/homebrew/include"`; `./configure` writes it (using `brew --prefix`) if missing. No `-L`: nothing may link with Homebrew's libraries (the app must run without Homebrew). Only headers (boost, sparsehash) and tools (capnp, ragel, multimarkdown, ninja) come from there.
+- `local.rave` (gitignored) points at Homebrew's headers: `add FLAGS "-I/opt/homebrew/include"`; `./configure` writes it (using `brew --prefix`) if missing. No `-L`: nothing may link with Homebrew's libraries (the app must run without Homebrew; `bin/release` checks). Only headers (boost, sparsehash) and tools (capnp, ragel, multimarkdown, ninja) come from there.
 - Cap'n Proto's runtime (kj + capnp, lite mode: `-DCAPNP_LITE=1` for all targets) is compiled from source in `vendor/capnp` (target `capnp`, required by `plist` and `encoding`); `.capnp` schemas are still compiled by Homebrew's `capnp`, whose version must match the vendored copy (1.5.0; see `vendor/capnp/README.md`), else the generated code fails to compile.
 - `prelude none` in a target drops the precompiled prelude (`Shared/PCH/prelude.*`, force-included everywhere), for third-party code: it defines macros such as `FAR`.
 - Version: `bin/app_version` (captured by `Applications/TextMate/default.rave`) gives `$TEXTMATE_VERSION` if set, else the latest `vX.Y.Z` tag on HEAD plus commits since as a 4th component (`2.1.0.12`); used for both `CFBundleShortVersionString` and `CFBundleVersion`. Captured when rave runs, so it goes stale until a `.rave` file changes.
+- Signing identity: `CS_IDENTITY` is `$TM_CS_IDENTITY` or ad-hoc (`-`); `set CS_IDENTITY` in `local.rave` overrides it.
 - `./configure` once (runs `bin/rave`, Ruby; pinned to 4.0.10 via .tool-versions), then `ninja TextMate` (build) or `ninja TextMate/run` (build + relaunch)
 - Output goes to `~/build/textmate/{release,debug}/`, not the repo. Clean with `ninja -t clean`.
 - Build targets are declared in `*/default.rave`, not Xcode projects; editing those reruns rave on the next ninja call
@@ -28,6 +29,11 @@ Notes for agents working on this TextMate fork. Upstream (`textmate/textmate`) h
 - `bin/embed_tree` signs loose Mach-O files first, then bundles (`.framework`, `.app`, `.xpc`, …) innermost first, so nested bundles are sealed.
 - Sparkle is not linked: `Frameworks/SoftwareUpdate/src/SoftwareUpdate.mm` loads it with `NSBundle` and talks to `SPUStandardUpdaterController` through protocols declaring the few methods used; never reference Sparkle classes directly (link error). It stays disabled when Info.plist has no `SUFeedURL`/`SUPublicEDKey` (rave variables `SPARKLE_FEED_URL`/`SPARKLE_PUBLIC_KEY` in `Applications/TextMate/default.rave`) or Sparkle cannot load (e.g. macOS 11; Sparkle needs 12).
 - `OakDownloadManager` in the same framework is unrelated: bundle downloads (BundlesManager), still against api.textmate.org with the DSA keys in `TMSigningKeys`.
+
+## Releases
+- `bin/release --bump patch|minor|major` (or `--version X.Y.Z`; `--no-publish`, `--skip-notarize` for testing; `--check` to verify a machine): builds in `~/build/textmate-release` with `TEXTMATE_VERSION`/`TM_CS_IDENTITY` set, runs `ninja test`, checks arch/linkage/signature, notarizes (`notarytool`, keychain profile `textmate-notary`) and staples, zips, signs with Sparkle's key (keychain), writes `appcast.xml` + notes, publishes a GitHub release `vX.Y.Z` (draft first). Human setup and runner docs: `RELEASING.md`.
+- CI: `.github/workflows/ci.yml` (push to master → build + `ninja test`) and `release.yml` (manual; runner label `release`), both on self-hosted macOS ARM64 runners with their own builddirs (`~/build/textmate-{ci,release}-«runner»`, via `bin/rave -b … -o …/build.ninja` and `ninja -f`). Never add `pull_request` triggers: public repo + self-hosted runners with signing keys.
+- rave's own `notarize` command (altool, used by `local-orig.rave`) is obsolete; `bin/release` notarizes instead.
 
 ## Tests
 - `ninja test` builds and runs every suite; only suites whose binary changed or that last failed are rerun (`.passed` stamp files).
@@ -56,7 +62,7 @@ Notes for agents working on this TextMate fork. Upstream (`textmate/textmate`) h
 
 ## Known issues
 - Ninja re-signs the standalone tools (mate, tm_query, …) and therefore the app on every run, even when nothing changed, so `ninja test` always reruns `check_ruby`.
-- Builds are arm64-only (intentionally; no Intel support planned). Universal builds and notarization were configured in `local-orig.rave` (upstream author's Nix-based release setup).
+- Builds are arm64-only (intentionally; no Intel support planned). Universal builds and notarization were configured in `local-orig.rave` (upstream author's Nix-based release setup, superseded by `bin/release`).
 - Bundles not shipped in the app are still downloaded from upstream's index (api.textmate.org) into `~/Library/Application Support/TextMate/Managed/Bundles`; many use `ruby18` and some ship Intel-only helpers. The owner ports their own bundles separately.
 
 ## Code style

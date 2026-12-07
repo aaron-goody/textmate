@@ -1,5 +1,7 @@
 set APP_MIN_OS    "10.12"
-set CS_IDENTITY   "-"
+# Code signing identity: ad-hoc unless TM_CS_IDENTITY is set (bin/release sets
+# it to a Developer ID). ‘set CS_IDENTITY …’ in local.rave also overrides it.
+capture CS_IDENTITY "echo \\${TM_CS_IDENTITY:--}"
 
 set C_FLAGS       "-std=c99"
 set CXX_FLAGS     "-std=c++2a"

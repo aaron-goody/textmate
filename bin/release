@@ -1,0 +1,334 @@
+#!/bin/bash
+# Build, test, sign, notarize and publish a release of TextMate on GitHub,
+# with a Sparkle appcast so that installed copies update to it.
+#
+# Usage: bin/release --check
+#        bin/release (--bump patch|minor|major | --version X.Y.Z) [--no-publish] [--skip-notarize]
+#
+#   --check          Only verify that this machine can make a release, and
+#                    say what is missing. Run it after setting up a machine.
+#   --bump           Release the latest vX.Y.Z tag (of all tags, not only
+#                    those reachable from HEAD) with that component raised.
+#   --version        Release this version instead.
+#   --no-publish     Do everything except creating the GitHub release.
+#   --skip-notarize  Skip notarization (implies --no-publish), for testing
+#                    a machine without notarization credentials.
+#
+# The release is made from HEAD, which must be clean and pushed. The
+# workflow in .github/workflows/release.yml runs this on a self-hosted
+# runner; it can as well be run by hand. See RELEASING.md for how to set up
+# a machine (Developer ID certificate, notarization credentials, Sparkle key).
+#
+# Environment:
+#   TM_RELEASE_IDENTITY  Signing identity (default: the only “Developer ID
+#                        Application” identity in the keychain).
+#   TM_NOTARY_PROFILE    notarytool keychain profile (default: textmate-notary).
+#   TM_SPARKLE_ACCOUNT   Keychain account of Sparkle’s EdDSA key (default: ed25519).
+#   TM_RELEASE_BUILDDIR  Build directory (default: ~/build/textmate-release).
+#   TM_RELEASE_REPO      GitHub repository, owner/name (default: from origin).
+
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+notary_profile=${TM_NOTARY_PROFILE:-textmate-notary}
+sparkle_account=${TM_SPARKLE_ACCOUNT:-ed25519}
+builddir=${TM_RELEASE_BUILDDIR:-$HOME/build/textmate-release}
+
+mode= bump= version= publish=1 notarize=1
+while [ $# -gt 0 ]; do
+	case "$1" in
+		--check)         mode=check ;;
+		--bump)          mode=release bump=${2:?--bump needs patch, minor or major}; shift ;;
+		--version)       mode=release version=${2:?--version needs X.Y.Z}; shift ;;
+		--no-publish)    publish= ;;
+		--skip-notarize) notarize= publish= ;;
+		*)               sed -n '2,/^$/s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
+	esac
+	shift
+done
+[ -n "$mode" ] || { sed -n '2,/^$/s/^# \{0,1\}//p' "$0" >&2; exit 2; }
+
+step () { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
+fail () { printf >&2 'release: %s\n' "$*"; exit 1; }
+
+# ==============
+# = Preflight =
+# ==============
+
+problems=0
+ok ()      { printf '  ✓ %s\n' "$*"; }
+problem () { printf '  ✗ %s\n' "$1"; [ -z "${2:-}" ] || printf '    %s\n' "${@:2}"; problems=$((problems + 1)); }
+
+repo=${TM_RELEASE_REPO:-${GITHUB_REPOSITORY:-}}
+if [ -z "$repo" ]; then
+	repo=$(git remote get-url origin 2>/dev/null | sed -E 's#^(git@github\.com:|https://github\.com/)##; s#\.git$##')
+fi
+
+sparkle_tools="$builddir/_Embed/build_sparkle.work/bin"
+
+preflight () {
+	step "Checking this machine"
+
+	[ "$(uname -m)" = arm64 ] && ok "arm64 Mac" || problem "Not an arm64 Mac: releases are built for Apple silicon only"
+
+	local dep
+	for dep in ninja ragel multimarkdown capnp gh; do
+		command -v "$dep" >/dev/null || problem "‘${dep}’ not found" "brew install $dep"
+	done
+
+	if [ -n "${TM_RELEASE_IDENTITY:-}" ]; then
+		identity=$TM_RELEASE_IDENTITY
+	else
+		local identities
+		identities=$(security find-identity -v -p codesigning | sed -nE 's/^ *[0-9]+\) [0-9A-F]+ "(Developer ID Application: .*)"$/\1/p' | sort -u)
+		if [ "$(printf '%s' "$identities" | grep -c .)" -gt 1 ]; then
+			problem "Several Developer ID Application identities, set TM_RELEASE_IDENTITY to one of them:" "$identities"
+		fi
+		identity=$(printf '%s\n' "$identities" | head -n1)
+	fi
+	if [ -n "$identity" ] && security find-identity -v -p codesigning | grep -qF "\"$identity\""; then
+		ok "Signing identity: $identity"
+	else
+		problem "No valid “Developer ID Application” certificate in the keychain" \
+			"Create one at developer.apple.com → Certificates (needs the Account Holder role), install it with its private key." \
+			"See RELEASING.md, “Developer ID certificate”."
+	fi
+
+	if xcrun notarytool history --keychain-profile "$notary_profile" >/dev/null 2>&1; then
+		ok "Notarization credentials: keychain profile ‘${notary_profile}’"
+	elif [ -n "$notarize" ]; then
+		problem "notarytool has no working keychain profile ‘${notary_profile}’" \
+			"xcrun notarytool store-credentials $notary_profile --apple-id «Apple ID» --team-id «Team ID»" \
+			"(asks for an app-specific password from account.apple.com). See RELEASING.md."
+	fi
+
+	# Sparkle’s tools (generate_keys, sign_update) come with the framework the
+	# build embeds; prepare them now (the build finds them up to date).
+	bin/build_sparkle "$builddir/_Embed/build_sparkle" "$builddir/_Embed/build_sparkle.work" >/dev/null || problem "Unable to prepare Sparkle (bin/build_sparkle)"
+
+	if [ -x "$sparkle_tools/generate_keys" ]; then
+		local expected_key
+		if public_key=$("$sparkle_tools/generate_keys" --account "$sparkle_account" -p 2>/dev/null) && [ -n "$public_key" ]; then
+			expected_key=$(sed -nE 's/^[[:space:]]*set SPARKLE_PUBLIC_KEY[[:space:]]+"(.*)"$/\1/p' Applications/TextMate/default.rave)
+			if [ "$public_key" = "$expected_key" ]; then
+				ok "Sparkle EdDSA key (keychain account ‘${sparkle_account}’) matches SPARKLE_PUBLIC_KEY"
+			else
+				problem "The Sparkle key in the keychain does not match SPARKLE_PUBLIC_KEY in Applications/TextMate/default.rave" \
+					"keychain: $public_key" "rave:     ${expected_key:-(empty)}"
+			fi
+		else
+			problem "No Sparkle EdDSA key in the keychain (account ‘${sparkle_account}’)" \
+				"New key: $sparkle_tools/generate_keys --account $sparkle_account" \
+				"Existing key: $sparkle_tools/generate_keys --account $sparkle_account -f «exported key file»" \
+				"See RELEASING.md, “Sparkle key”."
+		fi
+	fi
+
+	if [ -z "$repo" ]; then
+		problem "Cannot tell the GitHub repository, set TM_RELEASE_REPO=owner/name"
+	elif [ "${GITHUB_ACTIONS:-}" = true ] && [ -n "${GH_TOKEN:-}" ]; then
+		ok "GitHub: workflow token for $repo"
+	elif gh auth status >/dev/null 2>&1; then
+		if gh repo view "$repo" --json viewerPermission -q .viewerPermission 2>/dev/null | grep -qE '^(ADMIN|MAINTAIN|WRITE)$'; then
+			ok "GitHub: can publish releases to $repo"
+		else
+			problem "GitHub: no write access to $repo"
+		fi
+	else
+		problem "GitHub CLI is not logged in" "gh auth login"
+	fi
+}
+
+if [ "$mode" = check ]; then
+	notarize=1 identity=
+	preflight
+	echo
+	if [ $problems -eq 0 ]
+		then echo "This machine can make releases."
+		else echo "$problems problem(s), see above."; exit 1
+	fi
+	exit 0
+fi
+
+identity=
+preflight
+[ $problems -eq 0 ] || fail "fix the problems above first (bin/release --check)"
+
+# ===========
+# = Version =
+# ===========
+
+step "Version"
+
+[ -z "$(git status --porcelain --untracked-files=no)" ] || fail "the working copy has uncommitted changes"
+git submodule status --recursive | grep -q '^[+-]' && fail "submodules are not checked out at their recorded commits (git submodule update --init --recursive)"
+
+commit=$(git rev-parse HEAD)
+if [ -n "$publish" ]; then
+	gh api "repos/$repo/commits/$commit" --silent 2>/dev/null || fail "HEAD ($commit) is not on GitHub: push it first"
+fi
+
+latest=$(git tag -l 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sed 's/^v//' | sort -t. -k1,1n -k2,2n -k3,3n | tail -n1)
+latest=${latest:-0.0.0}
+
+if [ -n "$bump" ]; then
+	IFS=. read -r major minor patch <<< "$latest"
+	case "$bump" in
+		major) version="$((major + 1)).0.0" ;;
+		minor) version="$major.$((minor + 1)).0" ;;
+		patch) version="$major.$minor.$((patch + 1))" ;;
+		*)     fail "--bump takes patch, minor or major, not ‘${bump}’" ;;
+	esac
+fi
+
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "‘${version}’ is not of the form X.Y.Z"
+tag="v$version"
+git rev-parse -q --verify "refs/tags/$tag" >/dev/null && fail "tag $tag exists already"
+if [ -n "$publish" ] && gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
+	fail "a release $tag exists already on $repo"
+fi
+
+# Release notes cover the commits since the previous release this one builds on.
+previous=$(git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' HEAD 2>/dev/null || true)
+
+echo "Releasing $tag (latest tag: v$latest) from $commit on $repo"
+
+# =========
+# = Build =
+# =========
+
+step "Build and test (in $builddir)"
+
+# Homebrew’s headers (boost, sparsehash), as ./configure would set up.
+[ -e local.rave ] || echo "add FLAGS \"-I$(brew --prefix)/include\"" > local.rave
+
+mkdir -p "$builddir"
+export TEXTMATE_VERSION=$version TM_CS_IDENTITY=$identity
+bin/rave -crelease -tTextMate -b "$builddir" -o "$builddir/build.ninja"
+ninja -f "$builddir/build.ninja" TextMate
+ninja -f "$builddir/build.ninja" test
+
+app="$builddir/release/Applications/TextMate/TextMate.app"
+[ "$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "$version" ] || fail "the app was not built as version $version"
+
+[ "$public_key" = "$(plutil -extract SUPublicEDKey raw "$app/Contents/Info.plist")" ] || fail "the app’s SUPublicEDKey does not match the Sparkle key in the keychain"
+
+# ==========
+# = Verify =
+# ==========
+
+step "Verify"
+
+bin/check_arch --strict "$app"
+
+# Nothing may link with libraries outside the app and the system (e.g. Homebrew’s).
+bad=0
+while IFS= read -r -d '' file; do
+	if /usr/bin/file -b "$file" | grep -q '^Mach-O'; then
+		if deps=$(otool -L "$file" | tail -n +2 | awk '{ print $1 }' | grep -vE '^(/System/|/usr/lib/|@rpath/|@executable_path/|@loader_path/)'); then
+			printf '  %s links with:\n%s\n' "${file#"$app"/}" "$(sed 's/^/    /' <<< "$deps")"
+			bad=1
+		fi
+	fi
+done < <(find "$app" -type f -perm +111 -print0)
+[ $bad -eq 0 ] || fail "the app links with libraries that are not part of it or the system"
+echo "Linkage: system libraries only"
+
+codesign --verify --deep --strict "$app"
+codesign -dvv "$app" 2>&1 | grep -qF "Authority=$identity" || fail "the app is not signed with ‘${identity}’"
+echo "Signature: $identity"
+
+# =============================
+# = Notarize, staple, archive =
+# =============================
+
+out="$builddir/_Release/$tag"
+rm -rf "$out"
+mkdir -p "$out"
+/usr/bin/ditto "$app" "$out/TextMate.app"
+
+if [ -n "$notarize" ]; then
+	step "Notarize"
+	/usr/bin/ditto -c -k --keepParent "$out/TextMate.app" "$out/notarize.zip"
+	xcrun notarytool submit "$out/notarize.zip" --keychain-profile "$notary_profile" --wait --output-format json | tee "$out/notarize.json"
+	echo
+	submission=$(plutil -extract id raw "$out/notarize.json")
+	if [ "$(plutil -extract status raw "$out/notarize.json")" != Accepted ]; then
+		xcrun notarytool log "$submission" --keychain-profile "$notary_profile" "$out/notarize-log.json" || true
+		fail "notarization failed, see $out/notarize-log.json"
+	fi
+	rm -f "$out/notarize.zip"
+	xcrun stapler staple "$out/TextMate.app"
+	spctl --assess --type execute --verbose=2 "$out/TextMate.app"
+fi
+
+step "Archive and sign the update"
+
+archive="TextMate-$version.zip"
+/usr/bin/ditto -c -k --sequesterRsrc --keepParent "$out/TextMate.app" "$out/$archive"
+signature=$("$sparkle_tools/sign_update" --account "$sparkle_account" "$out/$archive")
+[[ "$signature" == *'sparkle:edSignature="'* ]] || fail "sign_update printed no signature: $signature"
+echo "$signature"
+
+# ==========================
+# = Release notes, appcast =
+# ==========================
+
+{
+	if [ -n "$previous" ]; then
+		echo "## Changes since ${previous}"
+		echo
+		git log --no-merges --format='* %s' "$previous..$commit"
+		echo
+		echo "[All changes](https://github.com/$repo/compare/$previous...$tag)"
+	else
+		echo "## Changes"
+		echo
+		git log --no-merges --format='* %s' -n 50 "$commit"
+	fi
+} > "$out/notes.md"
+
+cmark="$builddir/release/Applications/cmark-gfm/cmark-gfm"
+notes_html=$("$cmark" < "$out/notes.md")
+min_os=$(plutil -extract LSMinimumSystemVersion raw "$out/TextMate.app/Contents/Info.plist")
+
+cat > "$out/appcast.xml" <<EOF
+<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
+	<channel>
+		<title>TextMate</title>
+		<link>https://github.com/$repo</link>
+		<item>
+			<title>TextMate $version</title>
+			<pubDate>$(LC_ALL=C date -u '+%a, %d %b %Y %H:%M:%S +0000')</pubDate>
+			<sparkle:version>$version</sparkle:version>
+			<sparkle:shortVersionString>$version</sparkle:shortVersionString>
+			<sparkle:minimumSystemVersion>$min_os</sparkle:minimumSystemVersion>
+			<sparkle:fullReleaseNotesLink>https://github.com/$repo/releases/tag/$tag</sparkle:fullReleaseNotesLink>
+			<description><![CDATA[${notes_html//]]>/]]]]><![CDATA[>}]]></description>
+			<enclosure url="https://github.com/$repo/releases/download/$tag/$archive" type="application/octet-stream" $signature />
+		</item>
+	</channel>
+</rss>
+EOF
+xmllint --noout "$out/appcast.xml"
+
+# ===========
+# = Publish =
+# ===========
+
+if [ -z "$publish" ]; then
+	step "Not published"
+	echo "Release files are in $out"
+	exit 0
+fi
+
+step "Publish $tag on $repo"
+
+# Created as a draft first, so that ‘latest’ never points to a release
+# without its appcast; publishing the draft creates the tag.
+gh release create "$tag" --repo "$repo" --draft --target "$commit" --title "TextMate $version" --notes-file "$out/notes.md" "$out/$archive" "$out/appcast.xml"
+gh release edit "$tag" --repo "$repo" --draft=false --latest
+git fetch -q --tags origin 2>/dev/null || true
+
+echo "Published https://github.com/$repo/releases/tag/$tag"

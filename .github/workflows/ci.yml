@@ -1,0 +1,46 @@
+# Builds TextMate and runs all tests (ninja test) on a self-hosted Apple
+# silicon runner. See RELEASING.md for setting one up.
+#
+# Deliberately not run for pull requests: this is a public repository and
+# the runner is a developer’s Mac with signing credentials, so code from
+# forks must never run on it.
+
+name: CI
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: [self-hosted, macOS, ARM64]
+    timeout-minutes: 120
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+          fetch-depth: 0 # bin/app_version derives the version from tags
+
+      - name: Configure
+        run: |
+          # One build directory per runner, separate from any developer build.
+          builddir="$HOME/build/textmate-ci-$RUNNER_NAME"
+          echo "BUILDDIR=$builddir" >> "$GITHUB_ENV"
+          echo "add FLAGS \"-I$(brew --prefix)/include\"" > local.rave
+          mkdir -p "$builddir"
+          bin/rave -crelease -tTextMate -b "$builddir" -o "$builddir/build.ninja"
+
+      - name: Build
+        run: ninja -f "$BUILDDIR/build.ninja" TextMate
+
+      - name: Test
+        run: ninja -f "$BUILDDIR/build.ninja" test
