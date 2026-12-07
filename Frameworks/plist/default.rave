@@ -1,8 +1,7 @@
 target "${dirname}" {
-	require text cf io
+	require text cf io capnp
 	headers src/*.h
 	sources src/*.{cc,rl,capnp}
 	tests tests/*.cc
-	libraries capnp kj
 	frameworks CoreFoundation
 }

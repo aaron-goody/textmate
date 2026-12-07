@@ -38,7 +38,7 @@ To build TextMate, you need:
  * [Xcode][] with Icon Composer (Xcode 26 or later) — `actool` and `ictool` build the app and document icons
  * [Ruby][] 4.0.10 — runs `bin/rave`, the build file generator (pinned in `.tool-versions`)
  * [boost][]            — portable C++ source libraries
- * [Cap’n Proto][capnp] — serialization library
+ * [Cap’n Proto][capnp] — serialization schema compiler (the library itself is in `vendor/capnp`)
  * [multimarkdown][]    — marked-up plain text compiler
  * [ninja][]            — build system similar to `make`
  * [ragel][]            — state machine compiler
@@ -50,16 +50,15 @@ Install the libraries and tools with [Homebrew][]:
 brew install boost capnp google-sparsehash multimarkdown ninja ragel
 ```
 
-Then clone the repository including its submodules, tell the build where Homebrew is, and build:
+Then clone the repository including its submodules and build:
 
 ```sh
 git clone --recursive https://github.com/aaron-goody/textmate.git
 cd textmate
-printf '%s\n' 'add FLAGS    "-I/opt/homebrew/include"' 'add LN_FLAGS "-L/opt/homebrew/lib"' > local.rave
 ./configure && ninja TextMate/run
 ```
 
-`local.rave` is needed because `./configure` only looks in `/usr/local` when it writes that file itself. The `./configure` script checks that all dependencies can be found, and then calls `bin/rave` to bootstrap a `build.ninja` file with default config set to `release` and default target set to `TextMate`.
+The `./configure` script checks that all dependencies can be found, writes `local.rave` with the path to Homebrew’s headers (only headers and build tools come from Homebrew, the app does not link with its libraries), and then calls `bin/rave` to bootstrap a `build.ninja` file with default config set to `release` and default target set to `TextMate`.
 
 The first build also builds the Ruby that is embedded in TextMate for bundle commands, with OpenSSL and libyaml (see `bin/build_ruby`). It downloads their source, so it needs network access and takes a minute or two longer.
 

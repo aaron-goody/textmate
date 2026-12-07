@@ -4,8 +4,9 @@ Notes for agents working on this TextMate fork. Upstream (`textmate/textmate`) h
 
 ## Build
 - Deps: `brew install boost capnp google-sparsehash multimarkdown ninja ragel`; `git submodule update --init --recursive`
-- `local.rave` (gitignored) must point at /opt/homebrew: `add FLAGS "-I/opt/homebrew/include"` / `add LN_FLAGS "-L/opt/homebrew/lib"`
-  - `./configure` only checks /usr/local when it writes `local.rave` itself, so create `local.rave` first.
+- `local.rave` (gitignored) points at Homebrew's headers: `add FLAGS "-I/opt/homebrew/include"`; `./configure` writes it (using `brew --prefix`) if missing. No `-L`: nothing may link with Homebrew's libraries (the app must run without Homebrew). Only headers (boost, sparsehash) and tools (capnp, ragel, multimarkdown, ninja) come from there.
+- Cap'n Proto's runtime (kj + capnp, lite mode: `-DCAPNP_LITE=1` for all targets) is compiled from source in `vendor/capnp` (target `capnp`, required by `plist` and `encoding`); `.capnp` schemas are still compiled by Homebrew's `capnp`, whose version must match the vendored copy (1.5.0; see `vendor/capnp/README.md`), else the generated code fails to compile.
+- `prelude none` in a target drops the precompiled prelude (`Shared/PCH/prelude.*`, force-included everywhere), for third-party code: it defines macros such as `FAR`.
 - `./configure` once (runs `bin/rave`, Ruby; pinned to 4.0.10 via .tool-versions), then `ninja TextMate` (build) or `ninja TextMate/run` (build + relaunch)
 - Output goes to `~/build/textmate/{release,debug}/`, not the repo. Clean with `ninja -t clean`.
 - Build targets are declared in `*/default.rave`, not Xcode projects; editing those reruns rave on the next ninja call
@@ -47,7 +48,6 @@ Notes for agents working on this TextMate fork. Upstream (`textmate/textmate`) h
 - Ruby 4 pitfalls seen so far: `ERB.new(str, 0, '-')` → `ERB.new(str, trim_mode: '-')`; `require 'cgi'` is gone (use `cgi/escape`); `Kernel#open("|cmd")` is gone (use `IO.popen([cmd, *args])`); string literals are "chilled" (mutating them or setting ivars on them warns — use `+''`); backtraces quote with `'…'` not `` `…' ``; byte-wise `each_byte` + `\xNN` regex string handling must become character-based.
 
 ## Known issues
-- The built app links Homebrew's capnp dylibs from /opt/homebrew, so it is not self-contained (the embedded Ruby is). With ad-hoc signing this also means `Contents/MacOS/tm_query` cannot start: it is signed with the hardened runtime but without entitlements, so library validation rejects Homebrew's dylibs.
 - Ninja re-signs the standalone tools (mate, tm_query, …) and therefore the app on every run, even when nothing changed, so `ninja test` always reruns `check_ruby`.
 - Builds are arm64-only (intentionally; no Intel support planned). Universal builds and notarization were configured in `local-orig.rave` (upstream author's Nix-based release setup).
 - Bundles not shipped in the app are still downloaded from upstream's index (api.textmate.org) into `~/Library/Application Support/TextMate/Managed/Bundles`; many use `ruby18` and some ship Intel-only helpers. The owner ports their own bundles separately.

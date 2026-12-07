@@ -133,7 +133,9 @@ class Parser
       command, args = line
 
       inputs = nil
-      if [ :prelude, :sources, :headers, :tests, :cxx_tests, :ruby_tests, :ruby_test_deps ].include?(command)
+      if command == :prelude && args == [ 'none' ]
+        # Not a glob, see ‘prelude none’ below
+      elsif [ :prelude, :sources, :headers, :tests, :cxx_tests, :ruby_tests, :ruby_test_deps ].include?(command)
         inputs, args = args, []
       elsif [ :files, :copy ].include?(command)
         args, inputs = args.partition { |e| e.start_with?('@') }
@@ -305,7 +307,10 @@ class Parser
             when :embed
               target[command] ||= []
               target[command] << args.map { |value| expand_variables(value, env) }
-            when :require, :require_headers, :prelude, :headers, :sources, :tests, :cxx_tests, :ruby_tests, :ruby_test_deps, :frameworks
+            when :prelude
+              # ‘prelude none’ drops the prelude set so far, e.g. for third party code.
+              target[command] = args == [ 'none' ] ? [] : [ *target[command], *args ]
+            when :require, :require_headers, :headers, :sources, :tests, :cxx_tests, :ruby_tests, :ruby_test_deps, :frameworks
               target[command] ||= []
               target[command] += args
             when :libraries

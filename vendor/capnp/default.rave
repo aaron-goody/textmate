@@ -1,0 +1,12 @@
+# Cap’n Proto’s runtime (kj + capnp, “lite” mode: messages and packed
+# serialization, no reflection or RPC), compiled from source so that the app
+# does not depend on Homebrew’s dylibs and honors APP_MIN_OS. See README.md.
+target "${dirname}" {
+	add FLAGS "-w"
+
+	# The prelude defines macros such as FAR, which capnp uses as identifiers
+	prelude none
+
+	sources vendor/src/kj/{array,list,common,debug,exception,io,memory,mutex,string,source-location,hash,table,thread,main,arena,test-helpers,units,encoding}.c++
+	sources vendor/src/capnp/{c++.capnp,blob,arena,layout,list,any,message,schema.capnp,stream.capnp,serialize,serialize-packed}.c++
+}
