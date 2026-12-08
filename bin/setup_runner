@@ -33,6 +33,8 @@
 # 2. Downloads the latest runner for macOS arm64 (checked against GitHub’s
 #    SHA-256 of the asset) into «dir», registers it with the labels self-hosted,
 #    macOS, ARM64 (+ release), and installs it as a launch agent (svc.sh).
+#    The launch agent runs in the user’s login session (GitHub’s template
+#    would give it a session of its own, where the keychain is locked).
 # 3. Sets the runner’s PATH (in «dir»/.path) to asdf’s shims, Homebrew and the
 #    system: jobs use the same tools as bin/setup_machine installs, whatever
 #    the shell this script runs in has on its PATH.
@@ -178,6 +180,17 @@ echo "PATH: $path"
 
 if [ ! -f .service ] || [ ! -f "$(cat .service)" ]; then
 	./svc.sh install
+	restart=1
+fi
+
+# GitHub’s launch agent template sets SessionCreate, which starts the runner
+# in a security session of its own: the login keychain then looks locked to
+# jobs (notarytool: keychainLocked; Sparkle: “run … over SSH”). Without it the
+# runner runs in the user’s login session, where the keychain is unlocked.
+plist=$(cat .service)
+if /usr/libexec/PlistBuddy -c 'Print :SessionCreate' "$plist" >/dev/null 2>&1; then
+	/usr/libexec/PlistBuddy -c 'Delete :SessionCreate' "$plist"
+	echo "Removed SessionCreate from $plist"
 	restart=1
 fi
 
