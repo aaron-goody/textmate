@@ -208,6 +208,7 @@ static NSArray* const kObservedKeyPaths = @[ @"arrayController.arrangedObjects.p
 		_titlebarViewController.view = self.tabBarView;
 		_titlebarViewController.fullScreenMinHeight = NSHeight(self.tabBarView.frame);
 		[self.window addTitlebarAccessoryViewController:_titlebarViewController];
+		self.tabBarView.frameSize = NSMakeSize(NSWidth(self.tabBarView.frame), self.tabBarView.intrinsicContentSize.height); // Built with a current SDK (seen with 27.2), adding the accessory makes it 36pt high whatever its size; a size set afterwards is kept
 
 		OakAddAutoLayoutViewsToSuperview(@[ self.layoutView ], self.window.contentView);
 		self.window.initialFirstResponder = self.textView;
