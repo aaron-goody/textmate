@@ -89,7 +89,7 @@ repository, except for a few secrets that are kept outside of any machine.
    bin/setup_runner --release
    ```
 
-6. Check it: **Actions → CI → Run workflow**.
+6. Check it: **Actions → Release → Run workflow → check** runs `bin/release --check` on the runner, releasing nothing; **Actions → CI → Run workflow** builds and tests.
 
 **Before wiping a machine:** `bin/setup_runner --remove` unregisters its runner. (If it is
 forgotten, GitHub removes an offline runner after 14 days, and a new machine of the same

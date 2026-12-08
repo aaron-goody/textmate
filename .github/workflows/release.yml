@@ -1,5 +1,6 @@
 # Releases TextMate: run it from the Actions tab (“Run workflow”) and pick
-# which part of the version to raise. bin/release builds and tests master,
+# which part of the version to raise (or ‘check’ to only run bin/release
+# --check on the runner). bin/release builds and tests master,
 # signs with the runner’s Developer ID, notarizes, and publishes a GitHub
 # release with the update archive and the Sparkle appcast (appcast.xml),
 # tagged vX.Y.Z. Installed copies find it through
@@ -14,9 +15,9 @@ on:
   workflow_dispatch:
     inputs:
       bump:
-        description: Version component to raise
+        description: Version component to raise (check = only check the runner, release nothing)
         type: choice
-        options: [patch, minor, major]
+        options: [patch, minor, major, check]
         default: patch
 
 permissions:
@@ -39,7 +40,12 @@ jobs:
           fetch-depth: 0 # all tags, to find the latest version
 
       - name: Release
-        run: TM_RELEASE_BUILDDIR="$HOME/build/textmate-release-$RUNNER_NAME" bin/release --bump "$BUMP"
+        run: |
+          export TM_RELEASE_BUILDDIR="$HOME/build/textmate-release-$RUNNER_NAME"
+          if [ "$BUMP" = check ]
+            then bin/release --check
+            else bin/release --bump "$BUMP"
+          fi
         env:
           BUMP: ${{ inputs.bump }}
           GH_TOKEN: ${{ github.token }}
