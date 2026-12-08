@@ -43,6 +43,7 @@ enum OTVFontSmoothing : NSUInteger
 @property (nonatomic) BOOL                                  showInvisibles;
 @property (nonatomic) BOOL                                  softWrap;
 @property (nonatomic) BOOL                                  scrollPastEnd;
+@property (nonatomic) BOOL                                  highlightOccurrences;
 @property (nonatomic) BOOL                                  softTabs;
 
 @property (nonatomic, readonly) BOOL                        hasMultiLineSelection;
@@ -68,6 +69,7 @@ enum OTVFontSmoothing : NSUInteger
 - (IBAction)toggleFoldingAtLine:(NSUInteger)lineNumber recursive:(BOOL)flag;
 - (IBAction)toggleShowInvisibles:(id)sender;
 - (IBAction)toggleScrollPastEnd:(id)sender;
+- (IBAction)toggleHighlightOccurrences:(id)sender;
 
 - (IBAction)saveScratchMacro:(id)sender;
 

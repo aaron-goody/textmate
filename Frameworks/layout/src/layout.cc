@@ -526,6 +526,20 @@ namespace ng
 	// = Modified Rectangles =
 	// =======================
 
+	std::vector<CGRect> layout_t::occurrence_rects () const
+	{
+		std::vector<CGRect> res;
+		for(auto const& range : _occurrence_ranges)
+		{
+			if(range.max().index <= _buffer.size())
+			{
+				for(auto const& rect : rects_for_ranges(range, kRectsIncludeSelections))
+					res.push_back(CGRectInset(rect, -1, 0));
+			}
+		}
+		return res;
+	}
+
 	void layout_t::begin_refresh_cycle (ng::ranges_t const& selection, ng::ranges_t const& highlightRanges)
 	{
 		if(++_refresh_counter == 1)
@@ -534,6 +548,7 @@ namespace ng
 			_pre_refresh_selections = rects_for_ranges(selection, kRectsIncludeSelections);
 			_pre_refresh_revision   = _buffer.revision();
 			_pre_refresh_caret      = selection.last().last.index;
+			_pre_refresh_occurrences = occurrence_rects();
 
 			for(auto const& range : highlightRanges)
 			{
@@ -610,11 +625,13 @@ namespace ng
 
 			OakRectSymmetricDifference(_pre_refresh_highlight_border,   postHighlightBorder,   back_inserter(_dirty_rects));
 			OakRectSymmetricDifference(_pre_refresh_highlight_interior, postHighlightInterior, back_inserter(_dirty_rects));
+			OakRectSymmetricDifference(_pre_refresh_occurrences, occurrence_rects(), back_inserter(_dirty_rects));
 
 			_pre_refresh_carets.clear();
 			_pre_refresh_selections.clear();
 			_pre_refresh_highlight_border.clear();
 			_pre_refresh_highlight_interior.clear();
+			_pre_refresh_occurrences.clear();
 			res.swap(_dirty_rects);
 		}
 		--_refresh_counter;
@@ -851,6 +868,29 @@ namespace ng
 				if(!_is_key)
 					CFRelease(selColor);
 			}
+		}
+
+		for(auto const& range : _occurrence_ranges)
+		{
+			if(range.max().index > _buffer.size())
+				continue;
+
+			CGColorRef selColor = _theme->styles_for_scope(_buffer.scope(range.min().index).right).selection();
+			CGColorRef fillColor   = CGColorCreateCopyWithAlpha(selColor, 0.35 * CGColorGetAlpha(selColor));
+			CGColorRef strokeColor = CGColorCreateCopyWithAlpha(selColor, 0.8 * CGColorGetAlpha(selColor));
+			for(auto const& rect : rects_for_ranges(range, kRectsIncludeSelections))
+			{
+				if(!CGRectIntersectsRect(CGRectInset(rect, -1, 0), visibleRect))
+					continue;
+				render::fill_rect(context, fillColor, rect);
+				CGContextSaveGState(context);
+				CGContextSetStrokeColorWithColor(context, strokeColor);
+				CGContextSetLineWidth(context, 1);
+				CGContextStrokeRect(context, CGRectInset(CGRectInset(rect, -1, 0), 0.5, 0.5));
+				CGContextRestoreGState(context);
+			}
+			CFRelease(fillColor);
+			CFRelease(strokeColor);
 		}
 
 		for(auto const& range : highlightRanges)

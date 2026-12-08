@@ -289,6 +289,7 @@ BOOL HasDocumentWindow (NSArray* windows)
 				},
 				{ /* -------- */ },
 				{ @"Toggle Scroll Past End", @selector(toggleScrollPastEnd:)          },
+				{ @"Toggle Highlight Occurrences", @selector(toggleHighlightOccurrences:) },
 				{ /* -------- */ },
 				{ @"View Source",            @selector(viewSource:),           @"u", .modifierFlags = NSEventModifierFlagCommand|NSEventModifierFlagOption },
 				{ @"Enter Full Screen",      @selector(toggleFullScreen:),     @"f", .modifierFlags = NSEventModifierFlagCommand|NSEventModifierFlagControl },

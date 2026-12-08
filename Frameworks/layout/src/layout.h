@@ -58,6 +58,7 @@ namespace ng
 		void set_draw_indent_guides (bool drawIndentGuides);
 		void set_drop_marker (ng::index_t dropMarkerIndex);
 		void set_viewport_size (CGSize size);
+		void set_occurrence_ranges (ng::ranges_t const& ranges) { _occurrence_ranges = ranges; }
 
 		bool draw_wrap_column () const          { return _draw_wrap_column; }
 		bool draw_indent_guides () const        { return _draw_indent_guides; }
@@ -144,6 +145,7 @@ namespace ng
 		CGFloat default_line_height (CGFloat minAscent = 0, CGFloat minDescent = 0, CGFloat minLeading = 0) const;
 		CGRect rect_for (row_tree_t::iterator rowIter) const;
 		CGRect full_width (CGRect const& rect) const;
+		std::vector<CGRect> occurrence_rects () const;
 		CGRect full_height (CGRect const& rect) const;
 		bool effective_soft_wrap (row_tree_t::iterator rowIter) const;
 
@@ -186,6 +188,7 @@ namespace ng
 		bool               _is_key = false;
 		bool               _draw_caret = false;
 		ng::index_t        _drop_marker;
+		ng::ranges_t       _occurrence_ranges;
 
 		std::shared_ptr<ct::metrics_t> _metrics;
 
@@ -195,6 +198,7 @@ namespace ng
 		std::vector<CGRect> _pre_refresh_selections;
 		std::vector<CGRect> _pre_refresh_highlight_border;
 		std::vector<CGRect> _pre_refresh_highlight_interior;
+		std::vector<CGRect> _pre_refresh_occurrences;
 		std::vector<CGRect> _dirty_rects;
 		size_t _refresh_counter = 0;
 	};

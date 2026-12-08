@@ -53,6 +53,7 @@ NSString* const kUserDefaultsWrapColumnPresetsKey  = @"wrapColumnPresets";
 NSString* const kUserDefaultsFontSmoothingKey      = @"fontSmoothing";
 NSString* const kUserDefaultsDisableTypingPairsKey = @"disableTypingPairs";
 NSString* const kUserDefaultsScrollPastEndKey      = @"scrollPastEnd";
+NSString* const kUserDefaultsDisableOccurrenceHighlightingKey = @"disableOccurrenceHighlighting";
 
 @interface OakAccessibleLink : NSObject
 - (id)initWithTextView:(OakTextView*)textView range:(ng::range_t)range title:(NSString*)title URL:(NSString*)URL frame:(NSRect)frame;
@@ -424,6 +425,7 @@ struct document_view_t : ng::buffer_api_t
 	void set_draw_indent_guides (bool drawIndentGuides) { _layout->set_draw_indent_guides(drawIndentGuides); }
 	void set_drop_marker (ng::index_t dropMarkerIndex) { _layout->set_drop_marker(dropMarkerIndex); }
 	void set_viewport (CGRect rect) { _layout->set_viewport_size(rect.size); }
+	void set_occurrence_ranges (ng::ranges_t const& ranges) { _layout->set_occurrence_ranges(ranges); }
 	bool draw_wrap_column () const { return _layout->draw_wrap_column(); }
 	bool draw_indent_guides () const { return _layout->draw_indent_guides(); }
 	void update_metrics (CGRect visibleRect) { _layout->update_metrics(visibleRect); }
@@ -519,6 +521,7 @@ private:
 - (void)updateSelection;
 - (void)updateSymbol;
 - (void)updateMarkedRanges;
+- (void)updateOccurrenceRanges;
 - (void)redisplayFrom:(size_t)from to:(size_t)to;
 - (NSImage*)imageForRanges:(ng::ranges_t const&)ranges imageRect:(NSRect*)outRect;
 @property (nonatomic, readonly) ng::ranges_t markedRanges;
@@ -612,6 +615,7 @@ struct refresh_helper_t
 				if(_revision != documentView->revision() || _selection != documentView->ranges())
 				{
 					[_self updateMarkedRanges];
+					[_self updateOccurrenceRanges];
 					[_self updateSelection];
 					[_self updateSymbol];
 				}
@@ -971,6 +975,7 @@ static std::string shell_quote (std::vector<std::string> paths)
 
 		_showInvisibles = settings.get(kSettingsShowInvisiblesKey, false);
 		_scrollPastEnd  = [NSUserDefaults.standardUserDefaults boolForKey:kUserDefaultsScrollPastEndKey];
+		_highlightOccurrences = ![NSUserDefaults.standardUserDefaults boolForKey:kUserDefaultsDisableOccurrenceHighlightingKey];
 		_antiAlias      = ![NSUserDefaults.standardUserDefaults boolForKey:kUserDefaultsDisableAntiAliasKey];
 		_fontSmoothing  = (OTVFontSmoothing)[NSUserDefaults.standardUserDefaults integerForKey:kUserDefaultsFontSmoothingKey];
 
@@ -1339,6 +1344,47 @@ doScroll:
 - (NSArray*)validAttributesForMarkedText
 {
 	return [NSArray array];
+}
+
+// ===========================================
+// = Highlight Other Occurrences of Selection =
+// ===========================================
+
+static ng::ranges_t occurrences_of_selection (document_view_t const& documentView, ng::ranges_t const& selection)
+{
+	static size_t const kMaxSelectionLength = 256;
+	static size_t const kMaxOccurrences     = 2000;
+
+	if(selection.size() != 1 || selection.last().empty() || selection.last().columnar)
+		return ng::ranges_t();
+
+	ng::range_t const selected = selection.last().sorted();
+	if(selected.max().index - selected.min().index > kMaxSelectionLength)
+		return ng::ranges_t();
+
+	std::string const str = documentView.substr(selected.min().index, selected.max().index);
+	if(str.find('\n') != std::string::npos || str.find_first_not_of(" \t") == std::string::npos)
+		return ng::ranges_t();
+
+	ng::ranges_t res;
+	bool tooMany = false;
+	find::find_t f(str);
+	documentView.visit_data([&](char const* buf, size_t offset, size_t len, bool* stopVisiting){
+		f.each_match(buf, len, offset + len < documentView.size(), [&](std::pair<size_t, size_t> const& m, std::map<std::string, std::string> const&, bool* stopMatching){
+			if(m.first == selected.min().index)
+				return;
+			if(res.size() == kMaxOccurrences)
+				tooMany = *stopMatching = *stopVisiting = true;
+			else
+				res.push_back(ng::range_t(m.first, m.second));
+		});
+	});
+	return tooMany ? ng::ranges_t() : res;
+}
+
+- (void)updateOccurrenceRanges
+{
+	documentView->set_occurrence_ranges(_highlightOccurrences ? occurrences_of_selection(*documentView, documentView->ranges()) : ng::ranges_t());
 }
 
 - (void)updateMarkedRanges
@@ -3100,6 +3146,8 @@ static char const* kOakMenuItemTitle = "OakMenuItemTitle";
 		[aMenuItem setTitle:self.softWrap ? @"Disable Soft Wrap" : @"Enable Soft Wrap"];
 	else if([aMenuItem action] == @selector(toggleScrollPastEnd:))
 		[aMenuItem setTitle:self.scrollPastEnd ? @"Disallow Scroll Past End" : @"Allow Scroll Past End"];
+	else if([aMenuItem action] == @selector(toggleHighlightOccurrences:))
+		[aMenuItem setTitle:self.highlightOccurrences ? @"Don’t Highlight Occurrences of Selection" : @"Highlight Occurrences of Selection"];
 	else if([aMenuItem action] == @selector(toggleShowWrapColumn:))
 		[aMenuItem setTitle:(documentView && documentView->draw_wrap_column()) ? @"Hide Wrap Column" : @"Show Wrap Column"];
 	else if([aMenuItem action] == @selector(toggleShowIndentGuides:))
@@ -3373,6 +3421,24 @@ static char const* kOakMenuItemTitle = "OakMenuItemTitle";
 - (IBAction)toggleScrollPastEnd:(id)sender
 {
 	self.scrollPastEnd = !self.scrollPastEnd;
+}
+
+- (void)setHighlightOccurrences:(BOOL)flag
+{
+	if(_highlightOccurrences == flag)
+		return;
+	_highlightOccurrences = flag;
+	[NSUserDefaults.standardUserDefaults setBool:!flag forKey:kUserDefaultsDisableOccurrenceHighlightingKey];
+	if(documentView)
+	{
+		AUTO_REFRESH;
+		[self updateOccurrenceRanges];
+	}
+}
+
+- (IBAction)toggleHighlightOccurrences:(id)sender
+{
+	self.highlightOccurrences = !self.highlightOccurrences;
 }
 
 - (IBAction)toggleSoftWrap:(id)sender
@@ -3921,6 +3987,7 @@ static char const* kOakMenuItemTitle = "OakMenuItemTitle";
 	self.antiAlias     = ![NSUserDefaults.standardUserDefaults boolForKey:kUserDefaultsDisableAntiAliasKey];
 	self.fontSmoothing = (OTVFontSmoothing)[NSUserDefaults.standardUserDefaults integerForKey:kUserDefaultsFontSmoothingKey];
 	self.scrollPastEnd = [NSUserDefaults.standardUserDefaults boolForKey:kUserDefaultsScrollPastEndKey];
+	self.highlightOccurrences = ![NSUserDefaults.standardUserDefaults boolForKey:kUserDefaultsDisableOccurrenceHighlightingKey];
 	self.themeUUID     = self.effectiveThemeUUID;
 }
 
