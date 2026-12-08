@@ -17,6 +17,8 @@ Making these changes using Claude Code with close supervision and direction. If 
 
 ## Download
 
+**[Download the latest release](https://github.com/aaron-goody/textmate/releases/latest)** (`TextMate-X.Y.Z.zip` under Assets; for Apple silicon Macs).
+
 Builds of this fork are on [its GitHub releases](https://github.com/aaron-goody/textmate/releases). They are signed with a Developer ID, notarized, and update themselves (via [Sparkle][]). How releases are made is described in [RELEASING.md](RELEASING.md).
 
 The official TextMate is on [its GitHub releases](https://github.com/textmate/textmate/releases).
