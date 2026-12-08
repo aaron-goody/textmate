@@ -96,10 +96,12 @@ preflight () {
 			"See RELEASING.md, “Developer ID certificate”."
 	fi
 
-	if xcrun notarytool history --keychain-profile "$notary_profile" >/dev/null 2>&1; then
+	local output
+	if output=$(xcrun notarytool history --keychain-profile "$notary_profile" 2>&1); then
 		ok "Notarization credentials: keychain profile ‘${notary_profile}’"
 	elif [ -n "$notarize" ]; then
 		problem "notarytool has no working keychain profile ‘${notary_profile}’" \
+			"notarytool: $(tail -n1 <<< "$output")" \
 			"xcrun notarytool store-credentials $notary_profile --apple-id «Apple ID» --team-id «Team ID»" \
 			"(asks for an app-specific password from account.apple.com). See RELEASING.md."
 	fi
@@ -110,7 +112,8 @@ preflight () {
 
 	if [ -x "$sparkle_tools/generate_keys" ]; then
 		local expected_key
-		if public_key=$("$sparkle_tools/generate_keys" --account "$sparkle_account" -p 2>/dev/null) && [ -n "$public_key" ]; then
+		if output=$("$sparkle_tools/generate_keys" --account "$sparkle_account" -p 2>&1) && [[ "$output" =~ ^[A-Za-z0-9+/]{43}=$ ]]; then
+			public_key=$output
 			expected_key=$(sed -nE 's/^[[:space:]]*set SPARKLE_PUBLIC_KEY[[:space:]]+"(.*)"$/\1/p' Applications/TextMate/default.rave)
 			if [ "$public_key" = "$expected_key" ]; then
 				ok "Sparkle EdDSA key (keychain account ‘${sparkle_account}’) matches SPARKLE_PUBLIC_KEY"
@@ -120,6 +123,7 @@ preflight () {
 			fi
 		else
 			problem "No Sparkle EdDSA key in the keychain (account ‘${sparkle_account}’)" \
+				"generate_keys: $(tail -n1 <<< "${output:-no output}")" \
 				"New key: $sparkle_tools/generate_keys --account $sparkle_account" \
 				"Existing key: $sparkle_tools/generate_keys --account $sparkle_account -f «exported key file»" \
 				"See RELEASING.md, “Sparkle key”."
