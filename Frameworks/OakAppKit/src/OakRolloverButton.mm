@@ -59,7 +59,7 @@ typedef NS_ENUM(NSUInteger, OakImageState) {
 - (void)setHidden:(BOOL)flag
 {
 	[super setHidden:flag];
-	self.mouseInside = !flag && NSMouseInRect([self convertPoint:[self.window mouseLocationOutsideOfEventStream] fromView:nil], [self visibleRect], [self isFlipped]);
+	self.mouseInside = !flag && NSMouseInRect([self convertPoint:[self.window mouseLocationOutsideOfEventStream] fromView:nil], NSIntersectionRect([self visibleRect], [self bounds]), [self isFlipped]);
 }
 
 - (void)setImage:(NSImage*)anImage forState:(OakImageState)imageState
@@ -135,7 +135,7 @@ typedef NS_ENUM(NSUInteger, OakImageState) {
 {
 	[super updateTrackingAreas];
 
-	self.mouseInside = NSMouseInRect([self convertPoint:[self.window mouseLocationOutsideOfEventStream] fromView:nil], [self visibleRect], [self isFlipped]);
+	self.mouseInside = NSMouseInRect([self convertPoint:[self.window mouseLocationOutsideOfEventStream] fromView:nil], NSIntersectionRect([self visibleRect], [self bounds]), [self isFlipped]);
 
 	if(_trackingArea)
 		[self removeTrackingArea:_trackingArea];

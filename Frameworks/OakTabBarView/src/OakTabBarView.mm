@@ -335,7 +335,7 @@ static void* kOakTabViewSelectedContext  = &kOakTabViewSelectedContext;
 	if(!flag)
 	{
 		DisableImplicitAnimationForBlock(^{
-			self.mouseInside = NSMouseInRect([self convertPoint:self.window.mouseLocationOutsideOfEventStream fromView:nil], self.visibleRect, self.isFlipped);
+			self.mouseInside = NSMouseInRect([self convertPoint:self.window.mouseLocationOutsideOfEventStream fromView:nil], NSIntersectionRect(self.visibleRect, self.bounds), self.isFlipped);
 		});
 	}
 }
@@ -603,7 +603,7 @@ static void* kOakTabViewSelectedContext  = &kOakTabViewSelectedContext;
 	NSTrackingAreaOptions options = NSTrackingMouseEnteredAndExited|NSTrackingActiveAlways;
 	if(!self.tabBarView.isDragging)
 	{
-		BOOL isInside = NSMouseInRect([self convertPoint:self.window.mouseLocationOutsideOfEventStream fromView:nil], self.visibleRect, self.isFlipped);
+		BOOL isInside = NSMouseInRect([self convertPoint:self.window.mouseLocationOutsideOfEventStream fromView:nil], NSIntersectionRect(self.visibleRect, self.bounds), self.isFlipped);
 		if(isInside)
 			options |= NSTrackingAssumeInside;
 		if(self.mouseInside != isInside)
@@ -825,7 +825,7 @@ static void* kOakTabViewSelectedContext  = &kOakTabViewSelectedContext;
 	if(_trackingArea)
 		[self removeTrackingArea:_trackingArea];
 	NSTrackingAreaOptions options = NSTrackingMouseEnteredAndExited|NSTrackingActiveAlways;
-	if(NSMouseInRect([self convertPoint:self.window.mouseLocationOutsideOfEventStream fromView:nil], self.visibleRect, self.isFlipped))
+	if(NSMouseInRect([self convertPoint:self.window.mouseLocationOutsideOfEventStream fromView:nil], NSIntersectionRect(self.visibleRect, self.bounds), self.isFlipped))
 		options |= NSTrackingAssumeInside;
 
 	_trackingArea = [[NSTrackingArea alloc] initWithRect:self.bounds options:options owner:self userInfo:nil];
