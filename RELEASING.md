@@ -11,7 +11,7 @@ Releases are GitHub releases of this repository, tagged `vX.Y.Z`. Each one has t
 `bin/release` does all of it: it works out the version, builds and tests in its own build
 directory, verifies the app (arm64 only, no libraries from outside the app and the system,
 signature), notarizes and staples it, signs the archive for Sparkle, writes release notes
-(the commit summaries since the previous tag) and the appcast, and publishes the release.
+(your own notes, if given, above the commit summaries since the previous tag) and the appcast, and publishes the release.
 The release is first created as a draft, so `latest` never points to a release without
 its appcast.
 
@@ -21,11 +21,21 @@ From GitHub: **Actions → Release → Run workflow**, and choose which part of 
 to raise (patch, minor, major). It runs on a self-hosted runner labeled `release` and
 builds `master`.
 
+Release notes always list the commits since the previous release. To say more, give
+Markdown in the optional **notes** field; it goes above the list, both on the GitHub
+release and in Sparkle’s update window. The field is a single line, so for longer notes
+start the release from a terminal, which keeps the file’s newlines:
+
+```sh
+gh workflow run release.yml -f bump=minor -F notes=@notes.md
+```
+
 By hand, on a machine set up as below, with a clean checkout of a commit that is on
 GitHub:
 
 ```sh
 bin/release --bump patch            # or minor, major, or --version 2.1.0
+bin/release --bump patch --notes-file notes.md   # your notes above the commit list
 bin/release --bump patch --no-publish   # everything but publishing; files end up in ~/build/textmate-release/_Release
 ```
 

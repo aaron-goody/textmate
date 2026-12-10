@@ -6,6 +6,11 @@
 # tagged vX.Y.Z. Installed copies find it through
 # releases/latest/download/appcast.xml.
 #
+# Release notes list the commits since the previous release; ‘notes’
+# (Markdown) goes above that list. The form’s box is one line; for longer
+# notes start the run from a terminal, which keeps newlines:
+#   gh workflow run release.yml -f bump=minor -F notes=@notes.md
+#
 # Runs only on runners labeled ‘release’: machines set up with the signing
 # certificate, notarization credentials and Sparkle key (RELEASING.md).
 
@@ -19,6 +24,10 @@ on:
         type: choice
         options: [patch, minor, major, check]
         default: patch
+      notes:
+        description: Release notes (Markdown, optional), shown above the list of commits
+        type: string
+        required: false
 
 permissions:
   contents: write # create the release and its tag
@@ -42,11 +51,14 @@ jobs:
       - name: Release
         run: |
           export TM_RELEASE_BUILDDIR="$HOME/build/textmate-release-$RUNNER_NAME"
-          if [ "$BUMP" = check ]
-            then bin/release --check
-            else bin/release --bump "$BUMP"
+          if [ "$BUMP" = check ]; then
+            bin/release --check
+          else
+            printf '%s\n' "$NOTES" > "$RUNNER_TEMP/notes.md"
+            bin/release --bump "$BUMP" --notes-file "$RUNNER_TEMP/notes.md"
           fi
         env:
           BUMP: ${{ inputs.bump }}
+          NOTES: ${{ inputs.notes }}
           GH_TOKEN: ${{ github.token }}
           TM_RELEASE_REPO: ${{ github.repository }}

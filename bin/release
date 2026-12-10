@@ -3,13 +3,15 @@
 # with a Sparkle appcast so that installed copies update to it.
 #
 # Usage: bin/release --check
-#        bin/release (--bump patch|minor|major | --version X.Y.Z) [--no-publish] [--skip-notarize]
+#        bin/release (--bump patch|minor|major | --version X.Y.Z) [--notes-file FILE] [--no-publish] [--skip-notarize]
 #
 #   --check          Only verify that this machine can make a release, and
 #                    say what is missing. Run it after setting up a machine.
 #   --bump           Release the latest vX.Y.Z tag (of all tags, not only
 #                    those reachable from HEAD) with that component raised.
 #   --version        Release this version instead.
+#   --notes-file     Markdown written by hand to put at the top of the
+#                    release notes, above the list of commits.
 #   --no-publish     Do everything except creating the GitHub release.
 #   --skip-notarize  Skip notarization (implies --no-publish), for testing
 #                    a machine without notarization credentials.
@@ -36,12 +38,13 @@ notary_profile=${TM_NOTARY_PROFILE:-textmate-notary}
 sparkle_account=${TM_SPARKLE_ACCOUNT:-ed25519}
 builddir=${TM_RELEASE_BUILDDIR:-$HOME/build/textmate-release}
 
-mode= bump= version= publish=1 notarize=1
+mode= bump= version= notes_file= publish=1 notarize=1
 while [ $# -gt 0 ]; do
 	case "$1" in
 		--check)         mode=check ;;
 		--bump)          mode=release bump=${2:?--bump needs patch, minor or major}; shift ;;
 		--version)       mode=release version=${2:?--version needs X.Y.Z}; shift ;;
+		--notes-file)    notes_file=${2:?--notes-file needs a file}; shift ;;
 		--no-publish)    publish= ;;
 		--skip-notarize) notarize= publish= ;;
 		*)               sed -n '2,/^$/s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
@@ -49,6 +52,13 @@ while [ $# -gt 0 ]; do
 	shift
 done
 [ -n "$mode" ] || { sed -n '2,/^$/s/^# \{0,1\}//p' "$0" >&2; exit 2; }
+
+# Read now: the build takes a while, and the file may be a temporary one.
+notes=
+if [ -n "$notes_file" ]; then
+	[ -r "$notes_file" ] || { printf >&2 'release: cannot read %s\n' "$notes_file"; exit 1; }
+	notes=$(< "$notes_file")
+fi
 
 step () { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
 fail () { printf >&2 'release: %s\n' "$*"; exit 1; }
@@ -281,6 +291,10 @@ echo "$signature"
 # ==========================
 
 {
+	# Hand-written notes (--notes-file) come first, above the commit list.
+	if [[ "$notes" =~ [^[:space:]] ]]; then
+		printf '%s\n\n' "$notes"
+	fi
 	if [ -n "$previous" ]; then
 		echo "## Changes since ${previous}"
 		echo
