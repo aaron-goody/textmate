@@ -1,0 +1,44 @@
+# Quick Look extensions (TextMate.app/Contents/PlugIns): syntax highlighted
+# previews and thumbnails of text files, using TextMate’s bundles and theme.
+# Data-based previews (QLPreviewProvider) need macOS 12; on older systems the
+# extensions are not loaded and Quick Look shows its own previews.
+
+# Highlighting shared by both extensions
+target "QuickLookHighlight" {
+	require OakFoundation OakSystem buffer bundles file io ns plist scope settings theme
+	headers src/highlight.h
+	sources src/highlight.mm
+	frameworks Cocoa OSAKit
+
+	# ninja QuickLookHighlight/ruby_test — the extensions’ content types match TextMate’s document types
+	ruby_tests     tests/test_*.rb
+	ruby_test_deps Preview/Info.plist Thumbnail/Info.plist Entitlements.plist ../TextMate/Info.plist
+}
+
+target "QuickLookPreview" "QuickLookThumbnail" {
+	set     QL_MIN_OS        "12.0"
+	capture TEXTMATE_VERSION "bin/app_version"
+
+	# Compiled for APP_MIN_OS (the precompiled prelude is shared), the classes are API_AVAILABLE(macos(12.0))
+	add LN_FLAGS    "-mmacosx-version-min=${QL_MIN_OS} -e _NSExtensionMain"
+	add PLIST_FLAGS "-dAPP_VERSION='${TEXTMATE_VERSION}' -dQL_MIN_OS='${QL_MIN_OS}'"
+
+	# Extensions must be sandboxed, see Entitlements.plist for what they may read
+	add CS_FLAGS    "--entitlements '${dir}/Entitlements.plist'"
+
+	require QuickLookHighlight
+	prefix "${target}.appex/Contents"
+	executable "MacOS/${target}"
+}
+
+target "QuickLookPreview" {
+	files Preview/Info.plist "."
+	sources src/PreviewProvider.mm
+	frameworks Cocoa QuickLookUI UniformTypeIdentifiers
+}
+
+target "QuickLookThumbnail" {
+	files Thumbnail/Info.plist "."
+	sources src/ThumbnailProvider.mm
+	frameworks Cocoa QuickLookThumbnailing
+}

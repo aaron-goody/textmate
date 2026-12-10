@@ -39,7 +39,7 @@ target "${dirname}" {
 	files @cmark-gfm         "SharedSupport/Bundles/Bundle Support.tmbundle/Support/shared/bin"
 	files @par               "SharedSupport/Bundles/Mail.tmbundle/Support/bin"
 	copy  @Dialog @Dialog2   "PlugIns"
-	copy  @TextMateQL        "Library/QuickLook"
+	copy  @QuickLookPreview @QuickLookThumbnail "PlugIns"
 
 	# The Ruby that bundle commands run on (TM_BUNDLED_RUBY in Default.tmProperties, Bundle Support’s bin/tmruby).
 	# bin/build_ruby builds it from source; it is rebuilt when that script changes.
