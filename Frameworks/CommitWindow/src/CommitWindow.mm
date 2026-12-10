@@ -16,6 +16,7 @@
 #import <ns/ns.h>
 #import <oak/oak.h>
 #import <plist/uuid.h>
+#import <ipc/ipc.h>
 
 @interface actionCommandObj : NSObject
 @property (nonatomic, readonly) NSString* name;
@@ -85,12 +86,12 @@ static void* kOakCommitWindowIncludeItemObserverContext = &kOakCommitWindowInclu
 @interface OakCommitWindow : NSWindowController <NSWindowDelegate, NSTableViewDelegate, NSMenuDelegate, OakTextViewDelegate>
 {
 	id _eventMonitor;
+	ipc::connection_ptr _client; // Reset once the reply is sent
 }
 @property (nonatomic) NSMutableDictionary*               options;
 @property (nonatomic) NSMutableArray*                    parameters;
 @property (nonatomic) std::map<std::string, std::string> environment;
 @property (nonatomic) NSArrayController*                 arrayController;
-@property (nonatomic) NSString*                          clientPortName;
 
 @property (nonatomic) NSPopUpButton*                     previousCommitMessagesPopUpButton;
 @property (nonatomic) OakDocumentView*                   documentView;
@@ -123,13 +124,13 @@ static void* kOakCommitWindowIncludeItemObserverContext = &kOakCommitWindowInclu
 @end
 
 @implementation OakCommitWindow
-- (id)initWithOptions:(NSDictionary*)someOptions
+- (id)initWithOptions:(NSDictionary*)someOptions client:(ipc::connection_ptr)client
 {
 	if((self = [super init]))
 	{
 		_commitButtonPrefix = @"Commit";
 
-		self.clientPortName = someOptions[kOakCommitWindowClientPortName];
+		_client = client;
 		[self parseArguments:someOptions[kOakCommitWindowArguments]];
 		self.environment = convert(someOptions[kOakCommitWindowEnvironment]);
 
@@ -550,39 +551,35 @@ static void* kOakCommitWindowIncludeItemObserverContext = &kOakCommitWindowInclu
 
 - (void)sendCommitMessageToClient:(BOOL)success andContinue:(BOOL)continueFlag
 {
-	if(!self.clientPortName) // Reply already sent
+	if(!_client) // Reply already sent
 		return;
 
-	if(id proxy = [NSConnection rootProxyForConnectionWithRegisteredName:self.clientPortName host:nil])
+	if(success)
 	{
-		[proxy setProtocolForProxy:@protocol(OakCommitWindowClientProtocol)];
-
-		if(success)
+		NSString* commitMessage = self.documentView.document.content;
+		NSMutableArray* outputArray = [NSMutableArray array];
+		[outputArray addObject:[NSString stringWithFormat:@" -m '%@' ", [commitMessage stringByReplacingOccurrencesOfString:@"'" withString:@"'\"'\"'"]]];
+		for(CWItem* item in [_arrayController arrangedObjects])
 		{
-			NSString* commitMessage = self.documentView.document.content;
-			NSMutableArray* outputArray = [NSMutableArray array];
-			[outputArray addObject:[NSString stringWithFormat:@" -m '%@' ", [commitMessage stringByReplacingOccurrencesOfString:@"'" withString:@"'\"'\"'"]]];
-			for(CWItem* item in [_arrayController arrangedObjects])
-			{
-				if(item.commit)
-					[outputArray addObject:[NSString stringWithCxxString:path::escape(to_s(item.path))]];
-			}
-			[outputArray addObject:@"\n"];
-			[proxy connectFromServerWithOptions:@{
-				kOakCommitWindowStandardOutput: [outputArray componentsJoinedByString:@" "],
-				kOakCommitWindowReturnCode:     @0,
-				kOakCommitWindowContinue:       @(continueFlag),
-			}];
+			if(item.commit)
+				[outputArray addObject:[NSString stringWithCxxString:path::escape(to_s(item.path))]];
 		}
-		else
-		{
-			[proxy connectFromServerWithOptions:@{
-				kOakCommitWindowReturnCode:     @1,
-			}];
-		}
-		[self saveCommitMessage];
-		self.clientPortName = nil;
+		[outputArray addObject:@"\n"];
+		_client->reply(@{
+			kOakCommitWindowStandardOutput: [outputArray componentsJoinedByString:@" "],
+			kOakCommitWindowReturnCode:     @0,
+			kOakCommitWindowContinue:       @(continueFlag),
+		});
 	}
+	else
+	{
+		_client->reply(@{
+			kOakCommitWindowReturnCode:     @1,
+		});
+	}
+	_client->close();
+	_client.reset();
+	[self saveCommitMessage];
 
 	[self performSelector:@selector(setRetainedSelf:) withObject:nil afterDelay:0];
 }
@@ -872,11 +869,11 @@ static void* kOakCommitWindowIncludeItemObserverContext = &kOakCommitWindowInclu
 - (NSString*)identifier;
 @end
 
-@interface OakCommitWindowServer ()
-@property (nonatomic) NSConnection* connection;
-@end
-
 @implementation OakCommitWindowServer
+{
+	std::unique_ptr<ipc::server_t> _server;
+}
+
 + (instancetype)sharedInstance
 {
 	static OakCommitWindowServer* sharedInstance = [self new];
@@ -887,17 +884,17 @@ static void* kOakCommitWindowIncludeItemObserverContext = &kOakCommitWindowInclu
 {
 	if(self = [super init])
 	{
-		_connection = [NSConnection new];
-		[_connection setRootObject:self];
-
-		NSString* serviceName = [NSString stringWithFormat:@"%@.CommitWindow.%d", NSBundle.mainBundle.bundleIdentifier, getpid()];
-		if([_connection registerName:serviceName] == NO)
-			os_log_error(OS_LOG_DEFAULT, "Failed to setup connection ‘%@’", serviceName);
+		__weak OakCommitWindowServer* weakSelf = self;
+		_server = std::make_unique<ipc::server_t>(OakCommitWindowSocketName(getpid()), [weakSelf](ipc::connection_ptr client, id request){
+			if([request isKindOfClass:[NSDictionary class]])
+					[weakSelf showCommitWindowWithOptions:request client:client];
+			else	client->close();
+		});
 	}
 	return self;
 }
 
-- (void)connectFromClientWithOptions:(NSDictionary*)someOptions
+- (void)showCommitWindowWithOptions:(NSDictionary*)someOptions client:(ipc::connection_ptr)client
 {
 	NSWindow* projectWindow = [NSApp mainWindow];
 	if(NSString* identifier = [someOptions valueForKeyPath:@"environment.TM_PROJECT_UUID"])
@@ -915,7 +912,7 @@ static void* kOakCommitWindowIncludeItemObserverContext = &kOakCommitWindowInclu
 		}
 	}
 
-	OakCommitWindow* commitWindow = [[OakCommitWindow alloc] initWithOptions:someOptions];
+	OakCommitWindow* commitWindow = [[OakCommitWindow alloc] initWithOptions:someOptions client:client];
 	[commitWindow beginSheetModalForWindow:projectWindow completionHandler:^(NSModalResponse returnCode){ }];
 }
 @end
