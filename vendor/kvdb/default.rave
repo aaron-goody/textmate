@@ -3,4 +3,7 @@ target "${dirname}" {
 	sources    vendor/kvdb/*.m
 	frameworks Cocoa
 	libraries  sqlite3
+
+	# Upstream uses NSKeyedArchiver APIs deprecated in 10.14; changing them affects stored data
+	add FLAGS  "-Wno-deprecated-declarations"
 }
