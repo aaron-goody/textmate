@@ -857,7 +857,14 @@ namespace path
 			}
 			else
 			{
-				mktemp(&str[0]);
+				// Callers want an unused path, not a file (git refuses an empty index file),
+				// so do what the deprecated mktemp() did: pick a unique name, leave it free.
+				int fd = mkstemp(&str[0]);
+				if(fd != -1)
+				{
+					close(fd);
+					unlink(str.c_str());
+				}
 			}
 		}
 		return str;
