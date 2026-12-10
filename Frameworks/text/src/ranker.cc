@@ -44,11 +44,18 @@ static double calculate_rank (std::string const& lhs, std::string const& rhs, st
 {
 	size_t const n = lhs.size();
 	size_t const m = rhs.size();
-	size_t matrix[n][m], first[n], last[n];
-	bool capitals[m];
-	bzero(matrix, sizeof(matrix));
-	std::fill_n(&first[0], n, m);
-	std::fill_n(&last[0],  n, 0);
+	struct matrix_t
+	{
+		matrix_t (size_t n, size_t m) : _cells(n * m), _columns(m) { }
+		size_t* operator[] (size_t row) { return _cells.data() + row * _columns; }
+	private:
+		std::vector<size_t> _cells;
+		size_t _columns;
+	};
+
+	matrix_t matrix(n, m);
+	std::vector<size_t> first(n, m), last(n, 0);
+	std::vector<bool> capitals(m);
 
 	bool at_bow = true;
 	for(size_t j = 0; j < m; ++j)
@@ -169,7 +176,7 @@ static double calculate_rank (std::string const& lhs, std::string const& rhs, st
 	// = Calculate rank based on walk =
 	// ================================
 
-	size_t totalCapitals = std::count(&capitals[0], &capitals[0] + m, true);
+	size_t totalCapitals = std::count(capitals.begin(), capitals.end(), true);
 	double score = 0.0;
 	double denom = n*(n+1) + 1;
 	if(n == capitalsTouched)
