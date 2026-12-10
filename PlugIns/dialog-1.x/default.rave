@@ -1,4 +1,5 @@
 target "tm_dialog" {
+	require    ipc
 	sources    tm_dialog.mm
 	executable "${target}"
 	frameworks Foundation
@@ -13,6 +14,7 @@ target "Dialog" {
 	files @tm_dialog    "Resources"
 	files Info.plist    "."
 
+	require ipc
 	sources Dialog.mm TMDChameleon.mm TMDSemaphore.mm
 	executable "MacOS/${target}"
 	frameworks Cocoa

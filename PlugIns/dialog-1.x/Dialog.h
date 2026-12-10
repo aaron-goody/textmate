@@ -4,7 +4,13 @@
 - (CGFloat)version;
 @end
 
-static NSInteger TextMateDialogServerProtocolVersion = 9;
+// Version 10: requests go over a Unix domain socket (ipc framework) at $DIALOG_1_PORT_NAME
+// instead of Distributed Objects: a dictionary with the method name (kTMDMethod) and its
+// arguments, under the argument names used below; replies are the methods’ return values.
+static NSInteger TextMateDialogServerProtocolVersion = 10;
+
+static NSString* const kTMDMethod = @"method";
+static inline std::string TextMateDialogServerSocketName (pid_t pid) { return "TextMate.Dialog1." + std::to_string(pid); }
 
 @protocol TextMateDialogServerProtocol
 - (NSInteger)textMateDialogServerProtocolVersion;

@@ -2,6 +2,7 @@
 #import <sys/stat.h>
 #import "Dialog.h"
 #import "TMDSemaphore.h"
+#import <ipc/ipc.h>
 #import "TMDChameleon.h"
 
 @interface TMDWindowController : NSObject <NSWindowDelegate>
@@ -312,9 +313,6 @@ static NSUInteger sNextWindowControllerToken = 1;
 
 - (NSDictionary*)instantiateNib:(NSNib*)aNib
 {
-	if(!async)
-		[NSNotificationCenter.defaultCenter addObserver:self selector:@selector(connectionDidDie:) name:NSPortDidBecomeInvalidNotification object:nil];
-
 	BOOL didInstantiate = NO;
 	NSMutableArray* objects;
 
@@ -420,24 +418,60 @@ static NSUInteger sNextWindowControllerToken = 1;
 }
 @end
 
+// Replies must be property lists: drop what nib bindings may have put in the results that is not
+static id property_list_value (id value)
+{
+	if([value isKindOfClass:[NSString class]] || [value isKindOfClass:[NSNumber class]] || [value isKindOfClass:[NSDate class]] || [value isKindOfClass:[NSData class]])
+		return value;
+
+	if([value isKindOfClass:[NSArray class]])
+	{
+		NSMutableArray* res = [NSMutableArray array];
+		for(id element in value)
+		{
+			if(id plist = property_list_value(element))
+				[res addObject:plist];
+		}
+		return res;
+	}
+
+	if([value isKindOfClass:[NSDictionary class]])
+	{
+		NSMutableDictionary* res = [NSMutableDictionary dictionary];
+		for(id key in value)
+		{
+			id plist = property_list_value([value objectForKey:key]);
+			if(plist && [key isKindOfClass:[NSString class]])
+				res[key] = plist;
+		}
+		return res;
+	}
+
+	return nil;
+}
+
 @interface Dialog : NSObject <TextMateDialogServerProtocol>
-@property (nonatomic) NSConnection* connection;
 - (id)initWithPlugInController:(id <TMPlugInController>)aController;
 @end
 
 @implementation Dialog
+{
+	std::unique_ptr<ipc::server_t> _server;
+}
+
 - (id)initWithPlugInController:(id <TMPlugInController>)aController
 {
 	NSApp = NSApplication.sharedApplication;
 	if(self = [super init])
 	{
-		_connection = [NSConnection new];
-		[_connection setRootObject:self];
+		__weak Dialog* weakSelf = self;
+		_server = std::make_unique<ipc::server_t>(TextMateDialogServerSocketName(getpid()), [weakSelf](ipc::connection_ptr client, id request){
+			[weakSelf handleRequest:request client:client];
+		});
 
-		NSString* portName = [NSString stringWithFormat:@"%@.%d", @"com.macromates.dialog_1", getpid()];
-		if([_connection registerName:portName] == NO)
-			NSLog(@"couldn't setup port: %@", portName), NSBeep();
-		setenv("DIALOG_1_PORT_NAME", [portName UTF8String], 1);
+		if(_server->path().empty())
+				NSLog(@"couldn't setup dialog server"), NSBeep();
+		else	setenv("DIALOG_1_PORT_NAME", _server->path().c_str(), 1);
 
 		if(NSString* path = [[NSBundle bundleForClass:[self class]] pathForResource:@"tm_dialog" ofType:nil])
 			setenv(getenv("DIALOG") ? "DIALOG_1" : "DIALOG", [path UTF8String], 1);
@@ -448,6 +482,49 @@ static NSUInteger sNextWindowControllerToken = 1;
 - (NSInteger)textMateDialogServerProtocolVersion
 {
 	return TextMateDialogServerProtocolVersion;
+}
+
+// Requests from tm_dialog, one connection per tm_dialog process: see TMDServerConnection in tm_dialog.mm
+- (void)handleRequest:(NSDictionary*)request client:(ipc::connection_ptr)client
+{
+	if(![request isKindOfClass:[NSDictionary class]])
+		return client->close();
+
+	NSString* method = request[kTMDMethod];
+	BOOL (^flag)(NSString*) = ^BOOL(NSString* key){ return [request[key] boolValue]; };
+
+	id result;
+	if([method isEqualToString:@"textMateDialogServerProtocolVersion"])
+	{
+		result = @([self textMateDialogServerProtocolVersion]);
+	}
+	else if([method isEqualToString:@"showNib"])
+	{
+		BOOL const async = flag(@"async");
+		result = [self showNib:request[@"nibPath"] withParameters:request[@"parameters"] andInitialValues:request[@"initialValues"] dynamicClasses:request[@"dynamicClasses"] modal:flag(@"modal") center:flag(@"center") async:async];
+
+		// A window that is not async belongs to this tm_dialog: close it if that goes away
+		if(!async)
+		{
+			__weak TMDWindowController* windowController = [TMDWindowController windowControllerForToken:[result[@"token"] intValue]];
+			client->on_disconnect([windowController]{
+				[windowController connectionDidDie:nil];
+			});
+		}
+	}
+	else if([method isEqualToString:@"listNibTokens"])        result = [self listNibTokens];
+	else if([method isEqualToString:@"updateNib"])            result = [self updateNib:request[@"token"] withParameters:request[@"parameters"]];
+	else if([method isEqualToString:@"closeNib"])             result = [self closeNib:request[@"token"]];
+	else if([method isEqualToString:@"retrieveNibResults"])   result = [self retrieveNibResults:request[@"token"]];
+	else if([method isEqualToString:@"showAlertForPath"])     result = [self showAlertForPath:request[@"filePath"] withParameters:request[@"parameters"] modal:flag(@"modal")];
+	else if([method isEqualToString:@"showMenuWithOptions"])  result = [self showMenuWithOptions:request[@"options"]];
+	else
+	{
+		NSLog(@"tm_dialog: unknown method ‘%@’", method);
+		return client->close();
+	}
+
+	client->reply(property_list_value(result) ?: @{ @"returnCode": @(-1) });
 }
 
 // filePath: find the window with this path, and create a sheet on it. If we can't find one, may go app-modal.

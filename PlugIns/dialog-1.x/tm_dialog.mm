@@ -13,9 +13,76 @@
 #import "TMDSemaphore.h"
 #include "TMDSemaphore.mm"  // TODO we should really export this from the plugin instead and link against the plugin
 #import "Dialog.h"
+#import <ipc/ipc.h>
 
 static char const* const AppName    = "tm_dialog";
-static char const* const AppVersion = "1.1";
+static char const* const AppVersion = "1.2";
+
+// The Dialog plug-in’s methods, as requests over one connection (see handleRequest:client: in Dialog.mm)
+@interface TMDServerConnection : NSObject <TextMateDialogServerProtocol>
+- (instancetype)initWithPath:(std::string const&)path;
+@end
+
+@implementation TMDServerConnection
+{
+	int _fd;
+}
+
+- (instancetype)initWithPath:(std::string const&)path
+{
+	if(self = [super init])
+	{
+		if((_fd = ipc::connect(path)) == -1)
+			return nil;
+	}
+	return self;
+}
+
+- (void)dealloc
+{
+	close(_fd);
+}
+
+- (id)call:(NSString*)method arguments:(NSDictionary*)arguments
+{
+	NSMutableDictionary* request = [NSMutableDictionary dictionaryWithDictionary:arguments];
+	request[kTMDMethod] = method;
+
+	std::string error;
+	id reply = ipc::send(_fd, request, &error) ? ipc::receive(_fd, &error) : nil;
+	if(!reply)
+		fprintf(stderr, "%s: no reply from TextMate%s%s\n", AppName, error.empty() ? "" : ": ", error.c_str());
+	return reply;
+}
+
+- (NSInteger)textMateDialogServerProtocolVersion
+{
+	return [[self call:@"textMateDialogServerProtocolVersion" arguments:@{ }] integerValue];
+}
+
+- (id)showNib:(NSString*)aNibPath withParameters:(id)someParameters andInitialValues:(NSDictionary*)initialValues dynamicClasses:(NSDictionary*)dynamicClasses modal:(BOOL)modal center:(BOOL)shouldCenter async:(BOOL)async
+{
+	NSMutableDictionary* arguments = [NSMutableDictionary dictionaryWithDictionary:@{ @"nibPath": aNibPath, @"modal": @(modal), @"center": @(shouldCenter), @"async": @(async) }];
+	arguments[@"parameters"]     = someParameters;
+	arguments[@"initialValues"]  = initialValues;
+	arguments[@"dynamicClasses"] = dynamicClasses;
+	return [self call:@"showNib" arguments:arguments];
+}
+
+- (id)listNibTokens                                         { return [self call:@"listNibTokens" arguments:@{ }]; }
+- (id)updateNib:(id)token withParameters:(id)someParameters { return [self call:@"updateNib" arguments:@{ @"token": token, @"parameters": someParameters }]; }
+- (id)closeNib:(id)token                                    { return [self call:@"closeNib" arguments:@{ @"token": token }]; }
+- (id)retrieveNibResults:(id)token                          { return [self call:@"retrieveNibResults" arguments:@{ @"token": token }]; }
+- (id)showMenuWithOptions:(NSDictionary*)someOptions        { return [self call:@"showMenuWithOptions" arguments:@{ @"options": someOptions }]; }
+
+- (id)showAlertForPath:(NSString*)filePath withParameters:(NSDictionary*)parameters modal:(BOOL)modal
+{
+	NSMutableDictionary* arguments = [NSMutableDictionary dictionaryWithDictionary:@{ @"modal": @(modal) }];
+	arguments[@"filePath"]   = filePath;
+	arguments[@"parameters"] = parameters;
+	return [self call:@"showAlertForPath" arguments:arguments];
+}
+@end
 
 static char const* csv_escape_string (char const* str)
 {
@@ -137,12 +204,8 @@ BOOL validate_proxy (id* outProxy)
 	// (during the very short life of an instance of this tool)
 	if(!proxyValid)
 	{
-		NSString* portName = @"TextMate dialog server";
-		if(char const* var = getenv("DIALOG_1_PORT_NAME"))
-			portName = [NSString stringWithUTF8String:var];
-
-		proxy = [NSConnection rootProxyForConnectionWithRegisteredName:portName host:nil];
-		[proxy setProtocolForProxy:@protocol(TextMateDialogServerProtocol)];
+		if(char const* path = getenv("DIALOG_1_PORT_NAME"))
+			proxy = [[TMDServerConnection alloc] initWithPath:path];
 
 		if([proxy textMateDialogServerProtocolVersion] == TextMateDialogServerProtocolVersion)
 		{
@@ -174,7 +237,7 @@ BOOL validate_proxy (id* outProxy)
 					fprintf(stderr, "%s: When running outside TextMate you need to set the DIALOG_1_PORT_NAME environment variable.\n", AppName);
 					fprintf(stderr, "%s: In a new TextMate document press ^C on a line containing just: echo $DIALOG_1_PORT_NAME\n", AppName);
 					fprintf(stderr, "%s: Then in Terminal run: export DIALOG_1_PORT_NAME=«value»\n", AppName);
-					fprintf(stderr, "%s: Here «value» is the value you got from TextMate, e.g. ‘com.macromates.dialog_1.45850’.\n", AppName);
+					fprintf(stderr, "%s: Here «value» is the value you got from TextMate, e.g. ‘%s’.\n", AppName, ipc::socket_path(TextMateDialogServerSocketName(45850)).c_str());
 				}
 			}
 		}
