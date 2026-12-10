@@ -797,10 +797,18 @@ namespace path
 		return res;
 	}
 
+	static bool has_usable_home (passwd* entry)
+	{
+		if(!entry || !entry->pw_dir)
+			return false;
+		// A sandboxed process (e.g. a Quick Look extension) may not read the home folder itself: EPERM, but it is there
+		return access(entry->pw_dir, R_OK) == 0 || errno == EPERM;
+	}
+
 	passwd* passwd_entry ()
 	{
 		passwd* entry = getpwuid(getuid());
-		while(!entry || !entry->pw_dir || access(entry->pw_dir, R_OK) != 0) // Home folder might be missing <rdar://10261043>
+		while(!has_usable_home(entry)) // Home folder might be missing <rdar://10261043>
 		{
 			char* errStr = strerror(errno);
 			std::string message = text::format("Unable to obtain basic system information such as your home folder.\n\ngetpwuid(%d): %s", getuid(), errStr);
