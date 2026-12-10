@@ -1,101 +1,339 @@
 #import "HOJSBridge.h"
+#import "HOJavaScript.h"
 #import "add_to_buffer.h"
-#import <OakAppKit/NSAlert Additions.h>
 #import <OakFoundation/NSString Additions.h>
-#import <oak/debug.h>
 #import <document/OakDocument.h>
 #import <document/OakDocumentController.h>
-#import <text/utf8.h>
 #import <ns/ns.h>
-#import <cf/run_loop.h>
 #import <io/exec.h>
 
+static NSString* const kBridgeScheme      = @"tm-bridge";
+static NSString* const kBridgeMessageName = @"TextMate";
+
+// ====================
+// = HOJSShellCommand =
+// ====================
+
+// Runs a command with /bin/sh; output and exit status are reported on the main queue
 @interface HOJSShellCommand : NSObject
-- (id)initShellCommand:(NSString*)aCommand withEnvironment:(const std::map<std::string, std::string>&)someEnvironment andExitHandler:(id)aHandler;
+- (instancetype)initWithCommand:(NSString*)command environment:(std::map<std::string, std::string> const&)environment outputHandler:(void(^)(NSString* text, BOOL isError))outputHandler exitHandler:(void(^)(int status))exitHandler;
+- (void)writeToInput:(NSString*)someData;
+- (void)closeInput;
+- (void)cancel;
 @end
 
-/*
-	This class exposes a ‘TextMate’ object to the JavaScript interpreter.
-	The object will have the following methods available:
+@implementation HOJSShellCommand
+{
+	io::process_t _process;
+	std::string _output, _error; // Partial UTF-8 sequences
+	void(^_outputHandler)(NSString*, BOOL);
+	void(^_exitHandler)(int);
+}
 
-		system()                 See HOJSShellCommand class below for information.
-		log(msg)                 Adds a message to the system console (using NSLog).
-		open(path, options)      Opens a file on disk as a document in the current application.
-		                         options may be either a selection range string or a (line) number.
+- (instancetype)initWithCommand:(NSString*)command environment:(std::map<std::string, std::string> const&)environment outputHandler:(void(^)(NSString* text, BOOL isError))outputHandler exitHandler:(void(^)(int status))exitHandler
+{
+	if(self = [super init])
+	{
+		_outputHandler = outputHandler;
+		_exitHandler   = exitHandler;
 
-	in addition, these properties are exposed:
+		if(!(_process = io::spawn(std::vector<std::string>{ "/bin/sh", "-c", to_s(command) }, environment)))
+			return nil;
 
-		busy       (boolean)     The busy spinner in the output window will be displayed when this is true.
-		progress   (double, 0-1) Controls the value displayed in the determinate progress indicator.
-*/
+		dispatch_group_t group = dispatch_group_create();
+		[self readFileDescriptor:_process.out group:group isError:NO];
+		[self readFileDescriptor:_process.err group:group isError:YES];
+
+		pid_t pid = _process.pid;
+		__block int status = -1;
+		dispatch_group_async(group, dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+			int result = 0;
+			if(waitpid(pid, &result, 0) == pid)
+				status = WIFEXITED(result) ? WEXITSTATUS(result) : -1;
+			else	perror("HOJSShellCommand: waitpid");
+		});
+
+		// Readers hand their output to the main queue before leaving the group, so it arrives before this
+		dispatch_group_notify(group, dispatch_get_main_queue(), ^{
+			close(_process.out);
+			close(_process.err);
+			[self closeInput];
+			_process.pid = -1;
+
+			if(auto handler = std::exchange(_exitHandler, nil))
+				handler(status);
+			_outputHandler = nil;
+		});
+	}
+	return self;
+}
+
+- (void)readFileDescriptor:(int)fd group:(dispatch_group_t)group isError:(BOOL)isError
+{
+	dispatch_group_async(group, dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+		char buf[8192];
+		ssize_t len;
+		while((len = read(fd, buf, sizeof(buf))) > 0 || (len == -1 && errno == EINTR))
+		{
+			if(len == -1)
+				continue;
+
+			NSData* data = [NSData dataWithBytes:buf length:len];
+			dispatch_async(dispatch_get_main_queue(), ^{
+				std::string& pending = isError ? _error : _output;
+				auto range = add_bytes_to_utf8_buffer(pending, (char const*)data.bytes, (char const*)data.bytes + data.length, true);
+				if(range.first != range.second && _outputHandler)
+					_outputHandler([NSString stringWithCxxString:std::string(range.first, range.second)], isError);
+			});
+		}
+	});
+}
+
+- (void)writeToInput:(NSString*)someData
+{
+	if(_process.in != -1)
+	{
+		char const* bytes = someData.UTF8String;
+		if(write(_process.in, bytes, strlen(bytes)) == -1)
+			perror("HOJSShellCommand: write");
+	}
+}
+
+- (void)closeInput
+{
+	if(_process.in != -1)
+		close(std::exchange(_process.in, -1));
+}
+
+- (void)cancel
+{
+	_outputHandler = nil;
+	_exitHandler   = nil;
+	[self closeInput];
+	if(_process)
+		kill(_process.pid, SIGINT);
+}
+
+- (void)dealloc
+{
+	[self cancel];
+}
+@end
+
+// ==============
+// = HOJSBridge =
+// ==============
+
+@interface HOJSBridgeMessageHandler : NSObject <WKScriptMessageHandler>
+@property (nonatomic, weak) HOJSBridge* bridge;
+@end
+
+@interface HOJSBridge ()
+- (void)didReceiveScriptMessage:(WKScriptMessage*)message;
+@end
+
+@implementation HOJSBridgeMessageHandler
+- (void)userContentController:(WKUserContentController*)userContentController didReceiveScriptMessage:(WKScriptMessage*)message
+{
+	[_bridge didReceiveScriptMessage:message];
+}
+@end
 
 @implementation HOJSBridge
 {
-	std::map<std::string, std::string> environment;
-
-	// unused dummy keys to get them exposed to javascript
-	BOOL isBusy;
-	float progress;
+	NSMutableDictionary<NSNumber*, HOJSShellCommand*>* _asyncCommands;
+	NSMapTable<id <WKURLSchemeTask>, HOJSShellCommand*>* _syncCommands;
+	HOJSBridgeMessageHandler* _messageHandler;
 }
 
-- (std::map<std::string, std::string> const&)environment;
++ (void)addToConfiguration:(WKWebViewConfiguration*)configuration bridge:(HOJSBridge*)bridge
 {
-	return environment;
+	static NSString* const source = [NSString stringWithContentsOfURL:[[NSBundle bundleForClass:self] URLForResource:@"HTMLOutputBridge" withExtension:@"js"] encoding:NSUTF8StringEncoding error:nil];
+	if(!source)
+	{
+		os_log_error(OS_LOG_DEFAULT, "HTMLOutputBridge.js not found");
+		return;
+	}
+
+	// The user content controller retains its handlers: give it one that does not retain the bridge
+	bridge->_messageHandler = [HOJSBridgeMessageHandler new];
+	bridge->_messageHandler.bridge = bridge;
+
+	[configuration setURLSchemeHandler:bridge forURLScheme:kBridgeScheme];
+	[configuration.userContentController addUserScript:[[WKUserScript alloc] initWithSource:source injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:NO]];
 }
 
-- (void)setEnvironment:(const std::map<std::string, std::string>&)variables;
+// Pages get the ‘TextMate’ object only while enabled (from their next load), as with WebView:
+// the script defines it only when the message handler is there
+- (void)setEnabled:(BOOL)flag
 {
-	environment = variables;
+	if(_enabled == flag)
+		return;
+	_enabled = flag;
+
+	WKUserContentController* controller = _webView.configuration.userContentController;
+	if(!_messageHandler || !controller)
+		return;
+
+	if(flag)
+			[controller addScriptMessageHandler:_messageHandler name:kBridgeMessageName];
+	else	[controller removeScriptMessageHandlerForName:kBridgeMessageName];
 }
 
-+ (BOOL)isSelectorExcludedFromWebScript:(SEL)aSelector
+- (instancetype)init
 {
-	return aSelector != @selector(system:handler:) && aSelector != @selector(log:) && aSelector != @selector(openFile:withOptions:);
+	if(self = [super init])
+	{
+		_asyncCommands = [NSMutableDictionary dictionary];
+		_syncCommands  = [NSMapTable strongToStrongObjectsMapTable];
+	}
+	return self;
 }
 
-+ (NSString*)webScriptNameForSelector:(SEL)aSelector
+- (void)dealloc
 {
-	if(aSelector == @selector(system:handler:))
-		return @"system";
-	else if(aSelector == @selector(log:))
-		return @"log";
-	else if(aSelector == @selector(openFile:withOptions:))
-		return @"open";
-	return NSStringFromSelector(aSelector);
+	[self cancelAllCommands];
 }
 
-+ (BOOL)isKeyExcludedFromWebScript:(char const*)name
+- (void)cancelAllCommands
 {
-	return strcmp(name, "isBusy") != 0 && strcmp(name, "progress") != 0;
+	for(HOJSShellCommand* command in _asyncCommands.allValues)
+		[command cancel];
+	[_asyncCommands removeAllObjects];
+
+	// Answer pending synchronous requests, else the page stays blocked (tasks WebKit stopped are no longer here)
+	for(id <WKURLSchemeTask> task in [_syncCommands.keyEnumerator allObjects])
+	{
+		[[_syncCommands objectForKey:task] cancel];
+		[_syncCommands removeObjectForKey:task];
+		[task didReceiveResponse:[[NSHTTPURLResponse alloc] initWithURL:task.request.URL statusCode:500 HTTPVersion:@"HTTP/1.1" headerFields:@{ @"Content-Type": @"text/plain" }]];
+		[task didReceiveData:[@"Command cancelled" dataUsingEncoding:NSUTF8StringEncoding]];
+		[task didFinish];
+	}
 }
 
-+ (NSString*)webScriptNameForKey:(char const*)name
+// Requests come from the page’s ‘TextMate’ object, which only file: pages get, and only while enabled
+- (BOOL)isAllowedForFrame:(WKFrameInfo*)frame
 {
-	return @(name);
+	return _enabled && [frame.securityOrigin.protocol isEqualToString:@"file"];
 }
 
-- (void)setIsBusy:(BOOL)flag
+// ======================================================
+// = Synchronous TextMate.system(): a sync XHR, POSTed =
+// ======================================================
+
+- (void)webView:(WKWebView*)webView startURLSchemeTask:(id <WKURLSchemeTask>)task
 {
-	[_delegate setBusy:flag];
+	NSDictionary* request = task.request.HTTPBody ? [NSJSONSerialization JSONObjectWithData:task.request.HTTPBody options:0 error:nil] : nil;
+	NSString* command = [request isKindOfClass:[NSDictionary class]] ? request[@"command"] : nil;
+
+	auto reply = ^(NSInteger statusCode, NSData* body){
+		[task didReceiveResponse:[[NSHTTPURLResponse alloc] initWithURL:task.request.URL statusCode:statusCode HTTPVersion:@"HTTP/1.1" headerFields:@{ @"Content-Type": statusCode == 200 ? @"application/json" : @"text/plain" }]];
+		[task didReceiveData:body];
+		[task didFinish];
+	};
+
+	if(!_enabled || !webView.URL.isFileURL || ![command isKindOfClass:[NSString class]])
+		return reply(403, [@"TextMate.system() is not available here" dataUsingEncoding:NSUTF8StringEncoding]);
+
+	NSMutableString* output = [NSMutableString string];
+	NSMutableString* error  = [NSMutableString string];
+
+	__weak HOJSBridge* weakSelf = self;
+	HOJSShellCommand* shellCommand = [[HOJSShellCommand alloc] initWithCommand:command environment:_environment outputHandler:^(NSString* text, BOOL isError){
+		[isError ? error : output appendString:text];
+	} exitHandler:^(int status){
+		if(HOJSBridge* strongSelf = weakSelf)
+			[strongSelf->_syncCommands removeObjectForKey:task];
+		reply(200, [NSJSONSerialization dataWithJSONObject:@{ @"outputString": output, @"errorString": error, @"status": @(status) } options:0 error:nil]);
+	}];
+
+	if(!shellCommand)
+		return reply(500, [@"Unable to run the command" dataUsingEncoding:NSUTF8StringEncoding]);
+
+	[shellCommand closeInput];
+	[_syncCommands setObject:shellCommand forKey:task];
 }
 
-- (void)setProgress:(id)newProgress;
+- (void)webView:(WKWebView*)webView stopURLSchemeTask:(id <WKURLSchemeTask>)task
 {
-	[_delegate setProgress:[newProgress floatValue]];
+	[[_syncCommands objectForKey:task] cancel]; // Its exit handler must not use the task anymore
+	[_syncCommands removeObjectForKey:task];
 }
 
-- (double)progress
+// ==================================================
+// = Everything else: messages from the page’s side =
+// ==================================================
+
+- (void)didReceiveScriptMessage:(WKScriptMessage*)message
 {
-	return [_delegate progress];
+	NSDictionary* body = message.body;
+	if(![body isKindOfClass:[NSDictionary class]] || ![self isAllowedForFrame:message.frameInfo])
+		return;
+
+	NSString* action = body[@"action"];
+	id identifier = body[@"identifier"];
+	if([action isEqualToString:@"system"])
+	{
+		NSString* command = body[@"command"];
+		if(![command isKindOfClass:[NSString class]] || ![identifier isKindOfClass:[NSNumber class]])
+			return;
+
+		__weak HOJSBridge* weakSelf = self;
+		_asyncCommands[identifier] = [[HOJSShellCommand alloc] initWithCommand:command environment:_environment outputHandler:^(NSString* text, BOOL isError){
+			[weakSelf sendCommandEvent:identifier type:isError ? @"error" : @"output" value:HOJavaScriptString(text)];
+		} exitHandler:^(int status){
+			if(HOJSBridge* strongSelf = weakSelf)
+			{
+				[strongSelf sendCommandEvent:identifier type:@"exit" value:[NSString stringWithFormat:@"%d", status]];
+				[strongSelf->_asyncCommands removeObjectForKey:identifier];
+			}
+		}];
+		if(!_asyncCommands[identifier])
+			[self sendCommandEvent:identifier type:@"exit" value:@"-1"];
+	}
+	else if([action isEqualToString:@"write"])
+	{
+		if([body[@"string"] isKindOfClass:[NSString class]])
+			[_asyncCommands[identifier] writeToInput:body[@"string"]];
+	}
+	else if([action isEqualToString:@"close"])
+	{
+		[_asyncCommands[identifier] closeInput];
+	}
+	else if([action isEqualToString:@"cancel"])
+	{
+		[_asyncCommands[identifier] cancel];
+		[_asyncCommands removeObjectForKey:identifier];
+	}
+	else if([action isEqualToString:@"log"])
+	{
+		NSLog(@"JavaScript Log: %@", body[@"message"]);
+	}
+	else if([action isEqualToString:@"open"])
+	{
+		[self openFile:body[@"path"] withOptions:body[@"options"]];
+	}
+	else if([action isEqualToString:@"busy"])
+	{
+		_delegate.busy = [body[@"value"] boolValue];
+	}
+	else if([action isEqualToString:@"progress"])
+	{
+		_delegate.progress = [body[@"value"] doubleValue];
+	}
 }
 
-- (void)log:(NSString*)aMessage
+- (void)sendCommandEvent:(id)identifier type:(NSString*)type value:(NSString*)javaScriptValue
 {
-	NSLog(@"JavaScript Log: %@", aMessage);
+	[_webView evaluateJavaScript:[NSString stringWithFormat:@"window.TextMate && TextMate._commandEvent(%@, '%@', %@);", identifier, type, javaScriptValue] completionHandler:nil];
 }
 
 - (void)openFile:(NSString*)path withOptions:(id)options
 {
+	if(![path isKindOfClass:[NSString class]])
+		return;
+
 	text::range_t range = text::range_t::undefined;
 	if([options isKindOfClass:[NSNumber class]])
 		range = text::pos_t([options intValue]-1, 0);
@@ -103,233 +341,5 @@
 		range = to_s(options);
 	if(OakDocument* doc = [OakDocumentController.sharedInstance documentWithPath:path])
 		[OakDocumentController.sharedInstance showDocument:doc andSelect:range inProject:nil bringToFront:YES];
-}
-
-- (id)system:(NSString*)aCommand handler:(id)aHandler
-{
-	return [[HOJSShellCommand alloc] initShellCommand:aCommand withEnvironment:[self environment] andExitHandler:[aHandler isKindOfClass:[WebUndefined class]] ? nil : aHandler];
-}
-@end
-
-/*
-	<http://developer.apple.com/documentation/AppleApplications/Conceptual/Dashboard_ProgTopics/Articles/CommandLine.html>
-
-	# Synchronous Operation
-
-	Example: obj = TextMate.system("/usr/bin/id -un", null);
-
-	Result is an object with following properties:
-
-		outputString:  The output of the command, as placed on stdout.
-		errorString:   The output of the command, as placed on stderr.
-		status:        The exit status of the command.
-
-	# Asynchronous Operation
-
-	Example: obj = TextMate.system("/usr/bin/id -un", handler);
-
-	Handler is called when the command is finished and given an object with the following properties:
-
-		outputString:  The last output of the command, as placed on stdout.
-		errorString:   The last output of the command, as placed on stderr.
-		status:        The exit status of the command.
-
-	Result is an object with following properties/methods:
-
-		outputString:  The current string written to stdout (standard output) by the command.
-		errorString:   The current string written to stderr (standard error output) by the command.
-		status:        The command’s exit status, as defined by the command.
-		onreadoutput:  A function called whenever the command writes to stdout. The handler must accept a single argument; when called, the argument contains the current string placed on stdout.
-		onreaderror:   A function called whenever the command writes to stderr. The handler must accept a single argument; when called, the argument contains the current string placed on stderr.
-		cancel():      Cancels the execution of the command.
-		write(string): Writes a string to stdin (standard input).
-		close():       Closes stdin (EOF).
-
-*/
-
-@interface HOJSShellCommand ()
-{
-	io::process_t process;
-	std::string output, error;
-
-	// unused dummy keys to get them exposed to javascript
-	NSString* outputString;
-	NSString* errorString;
-}
-@property (nonatomic) id exitHandler;
-@property (nonatomic) id onreadoutput;
-@property (nonatomic) id onreaderror;
-@property (nonatomic) int status;
-@end
-
-@implementation HOJSShellCommand
-// We need @synthesize to avoid the instance variables from being prefixed with an underscore, as they are mapped to JavaScript
-@synthesize onreadoutput, onreaderror, status;
-
-- (id)initShellCommand:(NSString*)aCommand withEnvironment:(const std::map<std::string, std::string>&)someEnvironment andExitHandler:(id)aHandler
-{
-	if(self = [super init])
-	{
-		self.exitHandler = aHandler;
-		if(process = io::spawn(std::vector<std::string>{ "/bin/sh", "-c", to_s(aCommand) }, someEnvironment))
-		{
-			auto runLoop = std::make_shared<cf::run_loop_t>(kCFRunLoopDefaultMode, 15);
-			auto weakRunLoop = std::weak_ptr<cf::run_loop_t>(runLoop);
-			auto group = dispatch_group_create();
-			auto queue = aHandler ? dispatch_get_main_queue() : dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0);
-
-			[self exhaustFileDescriptor:process.out inQueue:queue group:group buffer:output isError:NO];
-			[self exhaustFileDescriptor:process.err inQueue:queue group:group buffer:error isError:YES];
-
-			dispatch_group_async(group, dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-				int result = 0;
-				if(waitpid(process.pid, &result, 0) != process.pid)
-					perror("HOJSShellCommand: waitpid");
-				process.pid = -1;
-				dispatch_sync(queue, ^{
-					self.status = WIFEXITED(result) ? WEXITSTATUS(result) : -1;
-				});
-			});
-
-			dispatch_group_notify(group, dispatch_get_main_queue(), ^{
-				close(process.out);
-				close(process.err);
-				if(self.exitHandler)
-					[self.exitHandler callWebScriptMethod:@"call" withArguments:@[ self.exitHandler, self ]];
-				else if(auto runLoop = weakRunLoop.lock())
-					runLoop->stop();
-			});
-
-			if(!self.exitHandler)
-			{
-				[self closeInput];
-
-				while(runLoop->start() == false) // timeout
-				{
-					NSAlert* alert        = [[NSAlert alloc] init];
-					alert.messageText     = @"JavaScript Warning";
-					alert.informativeText = [NSString stringWithFormat:@"The command ‘%@’ has been running for 15 seconds. Would you like to stop it?\n\nTo avoid this warning, the bundle command should use the asynchronous version of TextMate.system().", aCommand];
-					[alert addButtons:@"Stop Command", @"Cancel", nil];
-					if([alert runModal] == NSAlertFirstButtonReturn) // "Stop Command"
-					{
-						runLoop.reset();
-						[self cancelCommand];
-						break;
-					}
-				}
-			}
-		}
-	}
-	return self;
-}
-
-- (void)exhaustFileDescriptor:(int)fd inQueue:(dispatch_queue_t)queue group:(dispatch_group_t)group buffer:(std::string&)buf isError:(BOOL)isError
-{
-	dispatch_group_async(group, dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-		char tmp[1024];
-		while(ssize_t len = read(fd, &tmp[0], sizeof(tmp)))
-		{
-			if(len < 0)
-				break;
-
-			char const* bytes = &tmp[0];
-			dispatch_sync(queue, ^{
-				id handler = isError ? self.onreaderror : self.onreadoutput;
-
-				auto range = add_bytes_to_utf8_buffer(buf, bytes, bytes + len, handler != nil);
-				if(handler && range.first != range.second)
-					[handler callWebScriptMethod:@"call" withArguments:@[ handler, [NSString stringWithCxxString:std::string(range.first, range.second)] ]];
-			});
-		}
-	});
-}
-
-- (void)cancelCommand
-{
-	self.onreadoutput = nil;
-	self.onreaderror  = nil;
-	self.exitHandler  = nil;
-
-	[self closeInput];
-
-	if(process)
-		kill(process.pid, SIGINT);
-}
-
-- (void)writeToInput:(NSString*)someData
-{
-	if(process.in != -1)
-	{
-		char const* bytes = [someData UTF8String];
-		write(process.in, bytes, strlen(bytes));
-	}
-}
-
-- (void)closeInput
-{
-	if(process.in != -1)
-	{
-		close(process.in);
-		process.in = -1;
-	}
-}
-
-- (void)dealloc
-{
-	[self cancelCommand];
-}
-
-// =========================
-// = JavaScript Properties =
-// =========================
-
-+ (BOOL)isKeyExcludedFromWebScript:(char const*)name
-{
-	static auto const PublicProperties = new std::set<std::string>{ "outputString", "errorString", "onreadoutput", "onreaderror" };
-	return PublicProperties->find(name) == PublicProperties->end();
-}
-
-+ (NSString*)webScriptNameForKey:(char const*)name
-{
-	return @(name);
-}
-
-+ (BOOL)isSelectorExcludedFromWebScript:(SEL)aSelector
-{
-	static auto const PublicMethods = new std::set<SEL>{ @selector(cancelCommand), @selector(writeToInput:), @selector(closeInput) };
-	return PublicMethods->find(aSelector) == PublicMethods->end();
-}
-
-+ (NSString*)webScriptNameForSelector:(SEL)aSelector
-{
-	if(aSelector == @selector(cancelCommand))
-		return @"cancel";
-	else if(aSelector == @selector(writeToInput:))
-		return @"write";
-	else if(aSelector == @selector(closeInput))
-		return @"close";
-
-	ASSERT(false);
-	return @"undefined";
-}
-
-- (NSString*)outputString     { return output.empty() ? @"" : [NSString stringWithUTF8String:output.data() length:utf8::find_safe_end(output.begin(), output.end()) - output.begin()]; }
-- (NSString*)errorString      { return error.empty()  ? @"" : [NSString stringWithUTF8String:error.data()  length:utf8::find_safe_end(error.begin(),  error.end())  - error.begin()];  }
-
-- (void)setOnreadoutput:(id)aHandler
-{
-	if(onreadoutput = aHandler)
-		[onreadoutput callWebScriptMethod:@"call" withArguments:@[ onreadoutput, [self outputString] ]];
-}
-
-- (void)setOnreaderror:(id)aHandler
-{
-	if(onreaderror = aHandler)
-		[onreaderror callWebScriptMethod:@"call" withArguments:@[ onreaderror, [self errorString] ]];
-}
-
-- (void)finalizeForWebScript
-{
-	[self cancelCommand];
 }
 @end
