@@ -9,7 +9,7 @@ static proxy_settings_t user_pw_settings (CFStringRef server, CFNumberRef portNu
 	std::string user = NULL_STR, pw = NULL_STR;
 
 	CFTypeRef keys[] = {
-		kSecMatchLimit, kSecReturnRef,
+		kSecMatchLimit, kSecReturnAttributes,
 		kSecClass,
 		kSecAttrProtocol,
 		kSecAttrPort,
@@ -31,22 +31,24 @@ static proxy_settings_t user_pw_settings (CFStringRef server, CFNumberRef portNu
 		CFIndex numResults = CFArrayGetCount(results);
 		for(CFIndex i = 0; user == NULL_STR && i < numResults; ++i)
 		{
-			SecKeychainItemRef item = (SecKeychainItemRef)CFArrayGetValueAtIndex(results, i);
+			CFDictionaryRef attributes = (CFDictionaryRef)CFArrayGetValueAtIndex(results, i);
+			CFTypeRef account = CFDictionaryGetValue(attributes, kSecAttrAccount);
+			if(!account || CFGetTypeID(account) != CFStringGetTypeID())
+				continue;
 
-			UInt32 tag    = kSecAccountItemAttr;
-			UInt32 format = CSSM_DB_ATTRIBUTE_FORMAT_STRING;
-			SecKeychainAttributeInfo info = { 1, &tag, &format };
-
-			void* data = nullptr;
-			UInt32 dataLen = 0;
-
-			SecKeychainAttributeList* authAttrList = nullptr;
-			if(SecKeychainItemCopyAttributesAndData(item, &info, nullptr, &authAttrList, &dataLen, &data) == noErr)
+			// kSecReturnData cannot be combined with kSecMatchLimitAll, so fetch the password per account
+			CFTypeRef pwKeys[] = { kSecMatchLimit, kSecReturnData, kSecClass, kSecAttrProtocol, kSecAttrPort, kSecAttrServer, kSecAttrAccount };
+			CFTypeRef pwVals[] = { kSecMatchLimitOne, kCFBooleanTrue, kSecClassInternetPassword, kSecAttrProtocolHTTPProxy, portNumber, server, account };
+			if(CFDictionaryRef pwQuery = CFDictionaryCreate(kCFAllocatorDefault, pwKeys, pwVals, sizeofA(pwKeys), nullptr, nullptr))
 			{
-				ASSERT(authAttrList->count == 1 && authAttrList->attr->tag == kSecAccountItemAttr);
-				user = std::string((char const*)authAttrList->attr->data, ((char const*)authAttrList->attr->data) + authAttrList->attr->length);
-				pw   = std::string((char const*)data, ((char const*)data) + dataLen);
-				SecKeychainItemFreeAttributesAndData(authAttrList, data);
+				CFDataRef data = nullptr;
+				if(SecItemCopyMatching(pwQuery, (CFTypeRef*)&data) == errSecSuccess)
+				{
+					user = cf::to_s((CFStringRef)account);
+					pw   = std::string((char const*)CFDataGetBytePtr(data), (char const*)CFDataGetBytePtr(data) + CFDataGetLength(data));
+					CFRelease(data);
+				}
+				CFRelease(pwQuery);
 			}
 		}
 
