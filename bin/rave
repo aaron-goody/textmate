@@ -710,8 +710,10 @@ class CompileAppIcon < Compiler
     super.merge(
       out:          [ File.join(dir, 'Assets.car'), File.join(dir, "#{name}.icns") ],
       flags:        "#{config['AC_FLAGS']} --app-icon #{name.shellescape} --output-partial-info-plist #{File.join(dir, 'partial.plist').shellescape}",
+      # Per build statement: the rule (and its command) is shared by all configs.
+      outdir:       dir,
       # An absolute path: actool’s helper process may resolve a relative one against another directory.
-      command:      "xcrun actool --compile #{dir.shellescape} $flags #{File.expand_path(file).shellescape}",
+      command:      "xcrun actool --compile $outdir $flags #{File.expand_path(file).shellescape}",
       description:  'App icon ‘${in}’…',
       dependencies: Dir.glob("#{file}/**/*") + (config.dig(:inference, 'AC_FLAGS') || []),
     )
