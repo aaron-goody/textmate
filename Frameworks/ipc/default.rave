@@ -1,0 +1,6 @@
+target "${dirname}" {
+	headers src/*.h
+	sources src/*.mm
+	tests tests/*.mm
+	frameworks Foundation
+}
