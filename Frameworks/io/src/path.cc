@@ -840,7 +840,6 @@ namespace path
 		if(file != NULL_STR)
 		{
 			str = join(str, std::string(getprogname() ?: "untitled") + "_" + file + ".XXXXXX");
-			str.c_str(); // ensure the buffer is zero terminated, should probably move to a better approach
 
 			if(content != NULL_STR)
 			{

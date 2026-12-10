@@ -55,7 +55,7 @@ static int setup_socket ()
 	int fd = socket(AF_UNIX, SOCK_STREAM, 0);
 	struct sockaddr_un addr = { 0, AF_UNIX, kAuthSocketPath };
 	addr.sun_len = SUN_LEN(&addr);
-	int rc = bind(fd, (sockaddr*)&addr, sizeof(addr));
+	[[maybe_unused]] int rc = bind(fd, (sockaddr*)&addr, sizeof(addr));
 	chmod(kAuthSocketPath, S_IRWXU|S_IRWXG|S_IRWXO);
 	assert(rc != -1);
 	rc = listen(fd, SOMAXCONN);
