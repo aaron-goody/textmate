@@ -20,7 +20,8 @@
 # Xcode or Homebrew, sudo, logging in to GitHub) are printed, not run.
 #
 # Build: Xcode (selected, license accepted), Homebrew and the Brewfile, Ruby
-# from .tool-versions (asdf), the git submodules, GitHub CLI login.
+# from .tool-versions (asdf), the git submodules, GitHub CLI login (only a
+# warning without --release).
 # Release: the three keychain items listed above. Then see RELEASING.md for
 # the self-hosted runner (bin/setup_runner).
 
@@ -130,8 +131,13 @@ fi
 
 step "GitHub"
 
-gh auth status >/dev/null 2>&1 || stop "The GitHub CLI is not logged in (needed for releases and runners)" "gh auth login"
-ok "Logged in as $(gh api user -q .login)"
+if gh auth status >/dev/null 2>&1; then
+	ok "Logged in as $(gh api user -q .login)"
+elif [ -n "$release" ]; then
+	stop "The GitHub CLI is not logged in (needed for releases and runners)" "gh auth login"
+else
+	echo "  ! The GitHub CLI is not logged in: not needed to build, but releases and runners need it (gh auth login)"
+fi
 
 if [ -z "$release" ]; then
 	echo
