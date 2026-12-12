@@ -8,6 +8,7 @@
 #import <BundlesManager/BundlesManager.h>
 #import <CrashReporter/CrashReporter.h>
 #import <DocumentWindow/DocumentWindowController.h>
+#import <EditorSettings/EditorSettings.h>
 #import <Find/Find.h>
 #import <CommitWindow/CommitWindow.h>
 #import <OakAppKit/NSAlert Additions.h>
@@ -99,6 +100,7 @@ BOOL HasDocumentWindow (NSArray* windows)
 				{ @"About TextMate",        @selector(orderFrontAboutPanel:)               },
 				{ /* -------- */ },
 				{ @"Preferences…",          @selector(showPreferences:),            @","   },
+				{ @"Editor Settings…",      @selector(showEditorSettings:),         @",", .modifierFlags = NSEventModifierFlagCommand|NSEventModifierFlagOption },
 				{ @"Check for Update",      @selector(performSoftwareUpdateCheck:)         },
 				{ /* -------- */ },
 				{ @"Services",              .systemMenu = MBMenuTypeServices               },
@@ -671,6 +673,26 @@ BOOL HasDocumentWindow (NSArray* windows)
 - (IBAction)showPreferences:(id)sender
 {
 	[Preferences.sharedInstance showWindow:self];
+}
+
+- (IBAction)showEditorSettings:(id)sender
+{
+	// Sent with a settings file by the banner shown above .tm_properties documents
+	NSString* settingsFile = [sender respondsToSelector:@selector(representedObject)] && [[sender representedObject] isKindOfClass:[NSString class]] ? [sender representedObject] : nil;
+
+	OakDocument* document;
+	if(DocumentWindowController* controller = [NSApp targetForAction:@selector(selectedDocument)])
+		document = controller.selectedDocument;
+
+	if(!settingsFile && [EditorSettings isSettingsFile:document.path])
+		settingsFile = document.path;
+
+	if(settingsFile)
+		[EditorSettings.sharedInstance showWindowForSettingsFile:settingsFile];
+	else if(document)
+		[EditorSettings.sharedInstance showWindowForDocumentPath:(document.virtualPath ?: document.path) fileType:document.fileType directory:([document.path stringByDeletingLastPathComponent] ?: document.directory)];
+	else
+		[EditorSettings.sharedInstance showWindowForDocumentPath:nil fileType:nil directory:nil];
 }
 
 - (IBAction)showBundleEditor:(id)sender

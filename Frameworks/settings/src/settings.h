@@ -50,6 +50,8 @@ struct settings_t
 
 	static void set_default_settings_path (std::string const& path);
 	static void set_global_settings_path (std::string const& path);
+	static std::string default_settings_path ();
+	static std::string global_settings_path ();
 
 private:
 	std::map<std::string, std::string> settings;
@@ -82,5 +84,11 @@ struct setting_info_t
 };
 
 std::vector<setting_info_t> settings_info_for_path (std::string const& path = NULL_STR, scope::scope_t const& scope = "", std::string const& directory = NULL_STR);
+
+// Same, but the settings files in ‘contents’ (path → text) are read from there instead of disk, e.g. to see the effect of unsaved changes. A missing directory defaults to the parent of ‘path’, like settings_for_path.
+std::vector<setting_info_t> settings_info_for_path (std::string const& path, scope::scope_t const& scope, std::string const& directory, std::map<std::string, std::string> const& contents);
+
+// The .tm_properties files that apply to items in ‘directory’, outermost (home folder) first. Most of them usually don’t exist.
+std::vector<std::string> settings_paths_for_directory (std::string const& directory);
 
 #endif /* end of include guard: SETTINGS_H_F99MMG5F */

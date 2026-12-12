@@ -114,7 +114,7 @@ static bool parse_line (char const*& p, char const* pe, ini_file_t& res, int n =
 	parse_comment(p, pe);
 
 	if(parse_header(p, pe, header))
-		res.new_section(header);
+		res.new_section(header, n);
 	else if(parse_assignment(p, pe, assignment))
 		res.insert_value(assignment.first, assignment.second, n);
 

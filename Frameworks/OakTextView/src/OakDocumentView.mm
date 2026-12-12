@@ -9,6 +9,7 @@
 #import <oak/debug.h>
 #import <bundles/bundles.h>
 #import <settings/settings.h>
+#import <io/path.h>
 #import <OakFilterList/SymbolChooser.h>
 #import <OakFoundation/NSString Additions.h>
 #import <OakAppKit/OakAppKit.h>
@@ -25,6 +26,83 @@ static NSString* const kUserDefaultsLineNumberFontNameKey    = @"lineNumberFontN
 
 static NSString* const kBookmarksColumnIdentifier = @"bookmarks";
 static NSString* const kFoldingsColumnIdentifier  = @"foldings";
+
+// ===============================================================
+// = Banner above .tm_properties files: open in Editor Settings =
+// ===============================================================
+
+@interface OakSettingsFileBanner : NSView
+@property (nonatomic, readonly) NSString* representedObject; // The settings file, for showEditorSettings:
+@property (nonatomic, copy) void(^closeHandler)(OakSettingsFileBanner*);
+@end
+
+@implementation OakSettingsFileBanner
++ (NSString*)descriptionForSettingsFile:(NSString*)path
+{
+	std::string const str = to_s(path);
+	if(str == settings_t::default_settings_path())
+		return @"These are TextMate’s default settings.";
+	else if(str == settings_t::global_settings_path())
+		return @"These are your global settings.";
+	else if(path::name(str) == ".tm_properties")
+		return [NSString stringWithFormat:@"These settings apply to files in %@.", to_ns(path::with_tilde(path::parent(str)))];
+	return nil;
+}
+
+- (instancetype)initWithSettingsFile:(NSString*)path
+{
+	if(self = [super initWithFrame:NSZeroRect])
+	{
+		_representedObject = path;
+
+		NSImageView* icon = [NSImageView imageViewWithImage:[NSImage imageWithSystemSymbolName:@"slider.horizontal.3" accessibilityDescription:nil]];
+		icon.contentTintColor = NSColor.secondaryLabelColor;
+
+		NSTextField* label = OakCreateLabel([OakSettingsFileBanner descriptionForSettingsFile:path], [NSFont messageFontOfSize:NSFont.smallSystemFontSize], NSTextAlignmentLeft, NSLineBreakByTruncatingMiddle);
+		[label setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow forOrientation:NSLayoutConstraintOrientationHorizontal];
+
+		NSButton* openButton = [NSButton buttonWithTitle:@"Open in Editor Settings" target:self action:@selector(openInEditorSettings:)];
+		openButton.controlSize = NSControlSizeSmall;
+		openButton.font = [NSFont messageFontOfSize:NSFont.smallSystemFontSize];
+		openButton.toolTip = @"See where each setting comes from and change it without editing this file by hand";
+
+		NSButton* closeButton = OakCreateCloseButton(@"Hide");
+		closeButton.target = self;
+		closeButton.action = @selector(performClose:);
+
+		NSDictionary* views = NSDictionaryOfVariableBindings(icon, label, openButton, closeButton);
+		OakAddAutoLayoutViewsToSuperview(views.allValues, self);
+		[self addConstraints:[NSLayoutConstraint constraintsWithVisualFormat:@"H:|-(10)-[icon]-(6)-[label]-(>=8)-[openButton]-(8)-[closeButton]-(8)-|" options:NSLayoutFormatAlignAllCenterY metrics:nil views:views]];
+		[self addConstraints:[NSLayoutConstraint constraintsWithVisualFormat:@"V:|-(5)-[openButton]-(6)-|" options:0 metrics:nil views:views]];
+
+		self.accessibilityRole  = NSAccessibilityGroupRole;
+		self.accessibilityLabel = @"Settings file";
+	}
+	return self;
+}
+
+- (void)drawRect:(NSRect)aRect
+{
+	NSRect rect = NSIntersectionRect(aRect, self.bounds);
+	[NSColor.windowBackgroundColor set];
+	NSRectFill(rect);
+	[[NSColor.controlAccentColor colorWithAlphaComponent:0.08] set];
+	NSRectFillUsingOperation(rect, NSCompositingOperationSourceOver);
+	[NSColor.separatorColor set];
+	NSRectFillUsingOperation(NSIntersectionRect(rect, NSMakeRect(NSMinX(self.bounds), NSMinY(self.bounds), NSWidth(self.bounds), 1)), NSCompositingOperationSourceOver);
+}
+
+- (void)openInEditorSettings:(id)sender
+{
+	[NSApp sendAction:@selector(showEditorSettings:) to:nil from:self];
+}
+
+- (void)performClose:(id)sender
+{
+	if(_closeHandler)
+		_closeHandler(self);
+}
+@end
 
 @interface OakDocumentView () <NSAccessibilityGroup, GutterViewDelegate, GutterViewColumnDataSource, GutterViewColumnDelegate, OTVStatusBarDelegate>
 {
@@ -44,6 +122,7 @@ static NSString* const kFoldingsColumnIdentifier  = @"foldings";
 @property (nonatomic, readonly) OTVStatusBar* statusBar;
 @property (nonatomic) SymbolChooser* symbolChooser;
 @property (nonatomic) NSArray* observedKeys;
+@property (nonatomic) OakSettingsFileBanner* settingsFileBanner;
 - (void)updateStyle;
 @end
 
@@ -315,6 +394,7 @@ static NSString* const kFoldingsColumnIdentifier  = @"foldings";
 	[_textView setDocument:self.document];
 	[gutterView reloadData:self];
 	[self updateStyle];
+	[self updateSettingsFileBanner];
 
 	if(_symbolChooser)
 	{
@@ -420,6 +500,33 @@ static NSString* const kFoldingsColumnIdentifier  = @"foldings";
 // ===================
 // = Auxiliary Views =
 // ===================
+
+- (void)updateSettingsFileBanner
+{
+	static NSMutableSet<NSString*>* dismissedPaths = [NSMutableSet set];
+
+	NSString* path = _document.path;
+	BOOL showBanner = path && ![dismissedPaths containsObject:path] && [OakSettingsFileBanner descriptionForSettingsFile:path];
+	if(showBanner && [_settingsFileBanner.representedObject isEqualToString:path])
+		return;
+
+	if(_settingsFileBanner)
+	{
+		[self removeAuxiliaryView:_settingsFileBanner];
+		_settingsFileBanner = nil;
+	}
+
+	if(showBanner)
+	{
+		__weak OakDocumentView* weakSelf = self;
+		_settingsFileBanner = [[OakSettingsFileBanner alloc] initWithSettingsFile:path];
+		_settingsFileBanner.closeHandler = ^(OakSettingsFileBanner* banner){
+			[dismissedPaths addObject:banner.representedObject];
+			[weakSelf updateSettingsFileBanner];
+		};
+		[self addAuxiliaryView:_settingsFileBanner atEdge:NSMaxYEdge];
+	}
+}
 
 - (void)addAuxiliaryView:(NSView*)aView atEdge:(NSRectEdge)anEdge
 {

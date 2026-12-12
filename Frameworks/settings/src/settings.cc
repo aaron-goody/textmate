@@ -104,10 +104,9 @@ namespace
 		std::string               section;
 	};
 
-	static std::vector<section_t> parse_sections (std::string const& path)
+	static std::vector<section_t> parse_sections (std::string const& path, std::string const& content)
 	{
 		ini_file_t iniFile(path);
-		std::string content = path::content(path);
 		if(content != NULL_STR)
 			parse_ini(content.data(), content.data() + content.size(), iniFile);
 
@@ -157,7 +156,7 @@ namespace
 		else
 		{
 			if(tracked_paths.is_changed(path))
-				cache[path] = parse_sections(path);
+				cache[path] = parse_sections(path, path::content(path));
 			return cache[path];
 		}
 	}
@@ -188,11 +187,16 @@ namespace
 		}
 	}
 
-	static void collect (std::string const& directory, std::string const& path, scope::scope_t const& scope, std::function<void(section_t::assignment_t const& assignment, section_t const& section)> filter)
+	typedef std::function<std::vector<section_t> const&(std::string const& path)> sections_provider_t;
+
+	static void collect (std::string const& directory, std::string const& path, scope::scope_t const& scope, std::function<void(section_t::assignment_t const& assignment, section_t const& section)> filter, sections_provider_t sections = nullptr)
 	{
 		static std::mutex mutex;
 		std::lock_guard<std::mutex> lock(mutex);
-		sections(NULL_STR); // clear cache if too big
+		::sections(NULL_STR); // clear cache if too big
+
+		if(!sections)
+			sections = [](std::string const& path) -> std::vector<section_t> const& { return ::sections(path); };
 
 		auto const globalSections  = sections(global_settings_path());
 		auto const defaultSections = sections(default_settings_path());
@@ -238,7 +242,7 @@ namespace
 		return variables;
 	}
 
-	std::vector<setting_info_t> settings_info_for (std::string const& directory, std::string const& path, scope::scope_t const& scope)
+	std::vector<setting_info_t> settings_info_for (std::string const& directory, std::string const& path, scope::scope_t const& scope, sections_provider_t sections = nullptr)
 	{
 		std::vector<setting_info_t> res;
 
@@ -247,7 +251,7 @@ namespace
 
 		collect(directory, path, scope, [&res](section_t::assignment_t const& assignment, section_t const& section){
 			res.emplace_back(assignment.key, assignment.value, section.path, assignment.line_number, section.section);
-		});
+		}, sections);
 
 		res.erase(std::remove_if(res.begin(), res.end(), [](auto const& info) { return info.variable == "CWD" || info.variable == "TM_PROPERTIES_PATH"; }), res.end());
 		std::reverse(res.begin(), res.end());
@@ -257,12 +261,12 @@ namespace
 
 void settings_t::set_default_settings_path (std::string const& path)
 {
-	default_settings_path() = path;
+	::default_settings_path() = path;
 }
 
 void settings_t::set_global_settings_path (std::string const& path)
 {
-	global_settings_path() = path;
+	::global_settings_path() = path;
 }
 
 settings_t settings_for_path (std::string const& path, scope::scope_t const& scope, std::string const& directory, std::map<std::string, std::string> variables)
@@ -291,6 +295,26 @@ std::vector<setting_info_t> settings_info_for_path (std::string const& path, sco
 {
 	return settings_info_for(directory, path, scope);
 }
+
+std::vector<setting_info_t> settings_info_for_path (std::string const& path, scope::scope_t const& scope, std::string const& directory, std::map<std::string, std::string> const& contents)
+{
+	std::map<std::string, std::vector<section_t>> parsed;
+	for(auto const& pair : contents)
+		parsed.emplace(pair.first, parse_sections(pair.first, pair.second));
+
+	return settings_info_for(directory != NULL_STR ? directory : (path != NULL_STR ? path::parent(path) : path::home()), path, scope, [&parsed](std::string const& file) -> std::vector<section_t> const& {
+		auto it = parsed.find(file);
+		return it != parsed.end() ? it->second : sections(file);
+	});
+}
+
+std::vector<std::string> settings_paths_for_directory (std::string const& directory)
+{
+	return paths(directory);
+}
+
+std::string settings_t::default_settings_path () { return ::default_settings_path(); }
+std::string settings_t::global_settings_path ()  { return ::global_settings_path();  }
 
 // ===================================
 // = Helper Funtions for raw get/set =

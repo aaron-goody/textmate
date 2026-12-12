@@ -37,7 +37,7 @@ static NSButton* OakCreateScopeButton (NSString* label, NSUInteger tag, SEL acti
 		return;
 
 	for(NSView* button in _stackView.arrangedSubviews)
-		[_stackView removeArrangedSubview:button];
+		[button removeFromSuperview]; // Also removes it from arrangedSubviews
 
 	switch(_controlSize)
 	{
